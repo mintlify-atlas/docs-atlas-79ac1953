@@ -1,7 +1,7 @@
 ---
-title: "Configure PostgreSQL for NutrIA Development"
+title: "Configure PostgreSQL 16 Database for NutrIA Development"
 sidebarTitle: "Database"
-description: "How to spin up the PostgreSQL 16 Docker container for NutrIA, connect Django to it, and run database migrations in your local environment."
+description: "Learn how to start the PostgreSQL 16 Docker container for NutrIA, configure the Django database connection, and run all schema migrations."
 ---
 
 NutrIA's backend requires a PostgreSQL 16 database. For local development the database runs in a Docker container defined in `nutria-backend/docker-compose.yml`, which means you don't need to install PostgreSQL directly on your machine. The container reads its credentials from the same `.env` file used by Django, so the two are always in sync. On Windows, the recommended workflow is to run both Docker and the Django server inside **WSL2**; Docker Desktop's WSL2 integration automatically forwards port 5432 to Windows localhost.

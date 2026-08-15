@@ -1,7 +1,7 @@
 ---
-title: "NutrIA Architecture and Repository Structure"
+title: "NutrIA System Architecture and Repository Structure"
 sidebarTitle: "Architecture"
-description: "NutrIA runs across Windows and WSL 2 (Debian/Docker). This page covers the system topology, Vite proxy, repository layout, and the browser-to-database data flow."
+description: "NutrIA spans Windows and WSL 2 with Postgres in Docker. Covers the system topology, Vite /api proxy, repository directory layout, and request data flow."
 ---
 
 NutrIA's runtime spans two environments on the same machine: the React frontend and the Django backend both run as native Windows processes, while PostgreSQL lives in a Docker container inside WSL 2 (Debian). WSL 2's automatic localhost port-forwarding bridges the two environments, so Django simply connects to `localhost:5432` without any extra network configuration. Understanding this split is essential before making changes to ports, environment variables, or the Docker setup.

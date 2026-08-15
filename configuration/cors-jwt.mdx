@@ -1,7 +1,7 @@
 ---
-title: "CORS and JWT Configuration in NutrIA"
+title: "CORS and JWT Authentication Configuration for NutrIA API"
 sidebarTitle: "CORS & JWT"
-description: "How NutrIA configures django-cors-headers for cross-origin requests and djangorestframework-simplejwt for token-based authentication."
+description: "Explains how NutrIA configures django-cors-headers and djangorestframework-simplejwt, including middleware order, token lifetimes, and DRF class settings."
 ---
 
 NutrIA's API is consumed by a Vite dev server running on a different port than Django, which makes CORS configuration a day-one requirement. On top of that, every protected endpoint is secured with JSON Web Tokens (JWT) issued by `djangorestframework-simplejwt`. Both concerns are configured entirely through environment variables and a few settings blocks in `config/settings.py`, so no code changes are needed when moving between environments.

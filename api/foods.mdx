@@ -1,5 +1,5 @@
 ---
-title: "Foods API: Browse and Manage the Food Library"
+title: "Foods API Reference: Browse and Manage NutrIA Food Library"
 sidebarTitle: "Foods"
 description: "CRUD operations on /api/alimentos — listing the food library is public; creating, updating, and deleting entries all require a valid JWT token."
 ---
@@ -177,7 +177,7 @@ curl -X POST http://localhost:3000/api/alimentos \
 
 **Auth required:** Yes — `Authorization: Bearer <access_token>`
 
-Fully replaces the food record identified by `id`. All writable fields must be supplied. Use **PATCH** on the same URL for a partial update — only the fields you include will be changed.
+Fully replaces the food record identified by `id`. All writable fields must be supplied. For a partial update that changes only specific fields, use [PATCH /api/alimentos/:id](#patch-apialimentosid) instead.
 
 #### Path Parameter
 
@@ -187,7 +187,7 @@ Fully replaces the food record identified by `id`. All writable fields must be s
 
 #### Request Body
 
-Supply the same fields as [POST /api/alimentos](#post-apialimentos). For PATCH, include only the fields you want to change.
+Supply the same fields as [POST /api/alimentos](#post-apialimentos). All writable fields are required for a full replacement.
 
 #### Example Request
 
@@ -228,6 +228,116 @@ curl -X PUT http://localhost:3000/api/alimentos/13 \
 
 <ResponseField name="alimento" type="object">
   The food record reflecting its state after the update.
+
+  <Expandable title="alimento fields">
+    <ResponseField name="id_alimento" type="integer">
+      Primary key of the updated record.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Name of the food item as stored after the update.
+    </ResponseField>
+    <ResponseField name="categoria" type="string">
+      Resolved category name from the linked `Categoria` record.
+    </ResponseField>
+    <ResponseField name="calorias" type="integer">
+      Calorie content per 100 g after the update.
+    </ResponseField>
+    <ResponseField name="proteinas" type="string">
+      Protein content per 100 g as a decimal string after the update.
+    </ResponseField>
+    <ResponseField name="carbohidratos" type="string">
+      Carbohydrate content per 100 g as a decimal string after the update.
+    </ResponseField>
+    <ResponseField name="grasas" type="string">
+      Fat content per 100 g as a decimal string after the update.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                                                     |
+|--------|--------------------------------|-----------------------------------------------------------|
+| 401    | Credenciales no proporcionadas | Missing or invalid JWT token                              |
+| 404    | Alimento no encontrado         | No food record exists with the given `id`                 |
+| 400    | Categoría no válida            | No `Categoria` record exists for the given `id_categoria` |
+
+---
+
+## PATCH /api/alimentos/:id
+
+**Auth required:** Yes — `Authorization: Bearer <access_token>`
+
+Partially updates the food record identified by `id`. Only the fields you include in the request body are changed; omitted fields retain their current values. Use **PUT** on the same URL when you want to replace the full record.
+
+#### Path Parameter
+
+<ParamField path="id" type="integer" required>
+  Primary key (`id_alimento`) of the food record to update.
+</ParamField>
+
+#### Request Body
+
+Include only the fields you want to change. All fields are optional for a partial update.
+
+<ParamField body="nombre" type="string">
+  New name of the food item. Maximum 100 characters.
+</ParamField>
+
+<ParamField body="id_categoria" type="integer">
+  Primary key of an existing `Categoria` record to re-link the food item. Write-only — the response returns the resolved `categoria` name.
+</ParamField>
+
+<ParamField body="calorias" type="integer">
+  Updated calorie content per 100 g.
+</ParamField>
+
+<ParamField body="proteinas" type="decimal">
+  Updated protein content in grams per 100 g. Maximum 5 digits with 2 decimal places.
+</ParamField>
+
+<ParamField body="carbohidratos" type="decimal">
+  Updated carbohydrate content in grams per 100 g. Maximum 5 digits with 2 decimal places.
+</ParamField>
+
+<ParamField body="grasas" type="decimal">
+  Updated fat content in grams per 100 g. Maximum 5 digits with 2 decimal places.
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X PATCH http://localhost:3000/api/alimentos/13 \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "calorias": 215
+  }'
+```
+
+#### Success Response (200 OK)
+
+```json
+{
+  "mensaje": "Alimento actualizado correctamente",
+  "alimento": {
+    "id_alimento": 13,
+    "nombre": "Salmón atlántico",
+    "categoria": "Proteínas",
+    "calorias": 215,
+    "proteinas": "20.00",
+    "carbohidratos": "0.00",
+    "grasas": "14.00"
+  }
+}
+```
+
+<ResponseField name="mensaje" type="string">
+  Confirmation message. Always `"Alimento actualizado correctamente"` on success.
+</ResponseField>
+
+<ResponseField name="alimento" type="object">
+  The food record reflecting its state after the partial update.
 
   <Expandable title="alimento fields">
     <ResponseField name="id_alimento" type="integer">

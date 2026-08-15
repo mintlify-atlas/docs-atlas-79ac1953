@@ -1,7 +1,7 @@
 ---
-title: "NutrIA Environment Variables Reference"
+title: "NutrIA Backend Environment Variables Complete Reference"
 sidebarTitle: "Environment Variables"
-description: "Complete reference for all backend environment variables in NutrIA, their defaults, and whether they are required or optional."
+description: "Complete reference for all NutrIA backend environment variables, covering Django, database, JWT lifetimes, and CORS origins with defaults."
 ---
 
 All runtime configuration for the NutrIA backend is driven by a single `.env` file located in the `nutria-backend/` directory. Django reads this file at startup via `python-dotenv`, so no environment variables need to be set at the OS or shell level during local development. The repository ships an `.env.example` that documents every variable with sensible defaults — copy it to `.env` and fill in the two required secrets before starting the server.

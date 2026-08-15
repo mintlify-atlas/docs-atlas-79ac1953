@@ -1,7 +1,7 @@
 ---
-title: "POST /api/auth/login — Authenticate a User"
-sidebarTitle: "POST /auth/login"
-description: "POST /api/auth/login authenticates a user by email and password, returning signed access and refresh JWT tokens on success."
+title: "POST /api/auth/login — Authenticate a Registered User"
+sidebarTitle: "User Login"
+description: "POST /api/auth/login authenticates a registered user by email and password, returning signed JWT access and refresh tokens on success."
 ---
 
 The login endpoint verifies a user's credentials against the database and, if valid, issues a pair of JSON Web Tokens. The **access token** is short-lived and must be attached to every subsequent authenticated request; the **refresh token** is longer-lived and can be exchanged for a new access token without re-entering credentials. No authentication header is required to call this endpoint.
