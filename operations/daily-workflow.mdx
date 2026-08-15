@@ -1,0 +1,154 @@
+---
+title: "Daily Development Workflow for NutrIA"
+sidebarTitle: "Daily Workflow"
+description: "Step-by-step guide to starting all NutrIA services each day and developing the Django backend and Vite frontend effectively."
+---
+
+Every development session for NutrIA requires three processes to run in coordination: a PostgreSQL 16 container inside WSL (Debian), the Django 6 backend on Windows, and the Vite dev server on Windows. This page walks through the exact startup order to follow each morning, how to shut everything down cleanly, and day-to-day tips that keep the development loop smooth.
+
+## Startup sequence
+
+<Steps>
+  <Step title="Open a WSL terminal">
+    Launch **Debian** from Windows Terminal or the Start Menu. All Docker commands run inside WSL — not in PowerShell.
+
+    Verify that your WSL Debian session is active and the file system is accessible:
+
+    ```bash
+    ls /mnt/c/Users/juanma/Documents/desarrollo/nutrIA
+    ```
+  </Step>
+
+  <Step title="Start Docker (if not already running)">
+    If Docker Engine isn't running, start it now. With `systemd` enabled in WSL this usually happens automatically, but check to be safe:
+
+    ```bash
+    sudo service docker start
+    ```
+
+    Confirm the daemon is responsive:
+
+    ```bash
+    docker ps
+    ```
+
+    The command should return a header line without errors. If you see `Cannot connect to the Docker daemon`, run the start command above and try again.
+  </Step>
+
+  <Step title="Start the PostgreSQL container">
+    From the `nutria-backend/` directory inside WSL, bring the `nutria-db` container up in detached mode:
+
+    ```bash
+    cd /mnt/c/Users/juanma/Documents/desarrollo/nutrIA/nutria-backend
+    docker compose up -d
+    ```
+
+    Verify the container is healthy:
+
+    ```bash
+    docker ps | grep nutria-db
+    ```
+
+    You should see `nutria-db` listed with status `Up` and `(healthy)`. The container uses `restart: always`, so on subsequent days it will typically already be running — the `docker ps` check is enough to confirm.
+
+    <Note>
+      If the container starts but the health check never passes, run `docker logs nutria-db` and look for the line `database system is ready to accept connections`.
+    </Note>
+  </Step>
+
+  <Step title="Activate the Python virtualenv">
+    Switch to a **Windows terminal** (PowerShell) and navigate to the repository root. Activate the `env/` virtualenv before running any Django commands:
+
+    ```bash
+    env\Scripts\activate
+    ```
+
+    Your prompt should now be prefixed with `(env)`. All subsequent `python` and `manage.py` commands in this session use the isolated environment with Django 6, DRF, and the other backend dependencies.
+  </Step>
+
+  <Step title="Start the Django backend">
+    From the repo root with the virtualenv active, start the development server on port **3000** — the port the Vite proxy expects:
+
+    ```bash
+    python nutria-backend\manage.py runserver 3000
+    ```
+
+    When the server is ready you will see:
+
+    ```
+    Starting development server at http://127.0.0.1:3000/
+    Quit the server with CONTROL-C.
+    ```
+
+    Do a quick smoke-test by opening `http://localhost:3000/api/alimentos` in your browser — it should return a JSON array of the 12 seeded foods.
+  </Step>
+
+  <Step title="Start the Vite frontend">
+    Open a **new PowerShell terminal** (keep the Django terminal running), navigate to `nutria-frontend/`, and start the dev server with Bun:
+
+    ```bash
+    cd nutria-frontend
+    bun dev
+    ```
+
+    Vite will print the local address:
+
+    ```
+    VITE vX.X.X  ready in XXX ms
+
+    ➜  Local:   http://localhost:5173/
+    ```
+
+    The `vite.config.js` proxy forwards all `/api/*` requests to `http://localhost:3000`, so the frontend and backend communicate automatically without any CORS configuration needed during local development.
+  </Step>
+
+  <Step title="Open the app">
+    Navigate to [http://localhost:5173](http://localhost:5173) in your browser. You should see the NutrIA login screen. Log in with an existing account or register a new one.
+
+    | URL | What it shows |
+    |-----|---------------|
+    | `http://localhost:5173` | NutrIA app (login / dashboard) |
+    | `http://localhost:3000/admin/` | Django admin panel (superuser login) |
+    | `http://localhost:3000/api/alimentos` | Food library JSON (public endpoint) |
+  </Step>
+</Steps>
+
+## Shutdown sequence
+
+When you're done for the day, stop each process in reverse order:
+
+1. **Stop the Vite frontend** — press `Ctrl + C` in the `nutria-frontend` terminal.
+2. **Stop the Django backend** — press `Ctrl + C` in the backend terminal.
+3. **Stop the PostgreSQL container** (optional) — run `docker compose down` from `nutria-backend/` in WSL. The volume `postgres_data` is preserved so your data survives across restarts. Because the container uses `restart: always`, it will come back up automatically the next time Docker starts.
+
+<Note>
+  You do **not** need to stop the container between sessions. Leaving it running is safe and saves you the step of restarting it tomorrow.
+</Note>
+
+## Daily development tips
+
+**Automatic reloads are built in.** Django's development server watches for file changes and reloads itself automatically — you never need to restart `runserver` after editing Python files. The Vite dev server provides Hot Module Replacement (HMR) for the React frontend, so UI changes appear in the browser instantly without a full page refresh.
+
+**Apply new migrations after pulling from git.** Whenever collaborators push new migration files, run:
+
+```bash
+python nutria-backend\manage.py migrate
+```
+
+Run this before starting the server to avoid `ProgrammingError: column does not exist` or similar errors caused by schema drift.
+
+**Create a Django admin superuser.** The admin panel at `http://localhost:3000/admin/` requires a Django superuser — a separate account from the NutrIA `Usuario` model. Create one with:
+
+```bash
+python nutria-backend\manage.py createsuperuser --username admin --email admin@nutria.dev
+```
+
+You will be prompted for a password. See [Admin Panel](/operations/admin-panel) for details on what you can manage once logged in.
+
+<Tip>
+  Keep two PowerShell windows open side by side during development: one running the Django backend and one running `bun dev`. A third WSL window is handy for Docker commands and log inspection.
+</Tip>
+
+<Warning>
+  Never commit `nutria-backend/.env` to version control. It contains `DB_PASSWORD` and `DJANGO_SECRET_KEY`. Use `.env.example` as a reference template instead.
+</Warning>

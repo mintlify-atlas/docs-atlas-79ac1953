@@ -1,0 +1,301 @@
+---
+title: "Foods API: Browse and Manage the Food Library"
+sidebarTitle: "Foods"
+description: "CRUD operations on /api/alimentos — listing the food library is public; creating, updating, and deleting entries all require a valid JWT token."
+---
+
+The `/api/alimentos` resource is the central food library for NutrIA. A public **GET** lets any client browse the full catalogue without authenticating. The **POST**, **PUT**, **PATCH**, and **DELETE** operations are protected — they require a valid JWT access token in the `Authorization` header. All routes are registered both with and without a trailing slash (`/api/alimentos` and `/api/alimentos/`) because `APPEND_SLASH` is disabled and the frontend may omit it. Detail routes accept a numeric `pk` path parameter (`/api/alimentos/:id` and `/api/alimentos/:id/`).
+
+---
+
+## GET /api/alimentos
+
+**Auth required:** No (public)
+
+Returns an array of all food records ordered by `id_alimento` ascending. Each entry resolves the related `Categoria` to its name so consumers never need a separate category lookup for display purposes.
+
+#### Example Request
+
+```bash
+curl http://localhost:3000/api/alimentos
+```
+
+#### Success Response (200 OK)
+
+```json
+[
+  {
+    "id_alimento": 1,
+    "nombre": "Pechuga de pollo",
+    "categoria": "Proteínas",
+    "calorias": 165,
+    "proteinas": "31.00",
+    "carbohidratos": "0.00",
+    "grasas": "3.60"
+  }
+]
+```
+
+<ResponseField name="id_alimento" type="integer">
+  Auto-incremented primary key for the food record.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Name of the food item. Maximum 100 characters.
+</ResponseField>
+
+<ResponseField name="categoria" type="string">
+  Category name resolved from the related `Categoria` record (e.g. `"Proteínas"`). Read-only — supply `id_categoria` on write operations.
+</ResponseField>
+
+<ResponseField name="calorias" type="integer">
+  Calorie content per 100 g of the food.
+</ResponseField>
+
+<ResponseField name="proteinas" type="string">
+  Protein content in grams per 100 g, serialized as a decimal string (e.g. `"31.00"`). Maximum 5 digits with 2 decimal places.
+</ResponseField>
+
+<ResponseField name="carbohidratos" type="string">
+  Carbohydrate content in grams per 100 g, serialized as a decimal string (e.g. `"0.00"`). Maximum 5 digits with 2 decimal places.
+</ResponseField>
+
+<ResponseField name="grasas" type="string">
+  Fat content in grams per 100 g, serialized as a decimal string (e.g. `"3.60"`). Maximum 5 digits with 2 decimal places.
+</ResponseField>
+
+---
+
+## POST /api/alimentos
+
+**Auth required:** Yes — `Authorization: Bearer <access_token>`
+
+Creates a new food entry and links it to an existing `Categoria` via `id_categoria`. On success the full serialized food object is returned alongside the confirmation message so clients can immediately use the new record's `id_alimento`.
+
+#### Request Body
+
+<ParamField body="nombre" type="string" required>
+  Name of the food item. Maximum 100 characters.
+</ParamField>
+
+<ParamField body="id_categoria" type="integer" required>
+  Primary key of an existing `Categoria` record. Write-only — the response returns the resolved `categoria` name instead. The server raises a 400 error if no category with this ID exists.
+</ParamField>
+
+<ParamField body="calorias" type="integer" required>
+  Calorie content per 100 g.
+</ParamField>
+
+<ParamField body="proteinas" type="decimal" default={0}>
+  Protein content in grams per 100 g. Maximum 5 digits with 2 decimal places. Defaults to `0` when omitted.
+</ParamField>
+
+<ParamField body="carbohidratos" type="decimal" default={0}>
+  Carbohydrate content in grams per 100 g. Maximum 5 digits with 2 decimal places. Defaults to `0` when omitted.
+</ParamField>
+
+<ParamField body="grasas" type="decimal" default={0}>
+  Fat content in grams per 100 g. Maximum 5 digits with 2 decimal places. Defaults to `0` when omitted.
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X POST http://localhost:3000/api/alimentos \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Salmón",
+    "id_categoria": 1,
+    "calorias": 208,
+    "proteinas": 20,
+    "carbohidratos": 0,
+    "grasas": 13
+  }'
+```
+
+#### Success Response (201 Created)
+
+```json
+{
+  "mensaje": "Alimento creado correctamente",
+  "alimento": {
+    "id_alimento": 13,
+    "nombre": "Salmón",
+    "categoria": "Proteínas",
+    "calorias": 208,
+    "proteinas": "20.00",
+    "carbohidratos": "0.00",
+    "grasas": "13.00"
+  }
+}
+```
+
+<ResponseField name="mensaje" type="string">
+  Confirmation message. Always `"Alimento creado correctamente"` on success.
+</ResponseField>
+
+<ResponseField name="alimento" type="object">
+  The newly created food record.
+
+  <Expandable title="alimento fields">
+    <ResponseField name="id_alimento" type="integer">
+      Auto-assigned primary key of the new food record.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Name of the food item as stored.
+    </ResponseField>
+    <ResponseField name="categoria" type="string">
+      Resolved category name from the linked `Categoria` record.
+    </ResponseField>
+    <ResponseField name="calorias" type="integer">
+      Calorie content per 100 g.
+    </ResponseField>
+    <ResponseField name="proteinas" type="string">
+      Protein content per 100 g as a decimal string.
+    </ResponseField>
+    <ResponseField name="carbohidratos" type="string">
+      Carbohydrate content per 100 g as a decimal string.
+    </ResponseField>
+    <ResponseField name="grasas" type="string">
+      Fat content per 100 g as a decimal string.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                                              |
+|--------|--------------------------------|----------------------------------------------------|
+| 401    | Credenciales no proporcionadas | Missing or invalid JWT token                       |
+| 400    | Categoría no válida            | No `Categoria` record exists for the given `id_categoria` |
+| 400    | (validation message)           | Missing required field or value that fails validation |
+
+---
+
+## PUT /api/alimentos/:id
+
+**Auth required:** Yes — `Authorization: Bearer <access_token>`
+
+Fully replaces the food record identified by `id`. All writable fields must be supplied. Use **PATCH** on the same URL for a partial update — only the fields you include will be changed.
+
+#### Path Parameter
+
+<ParamField path="id" type="integer" required>
+  Primary key (`id_alimento`) of the food record to update.
+</ParamField>
+
+#### Request Body
+
+Supply the same fields as [POST /api/alimentos](#post-apialimentos). For PATCH, include only the fields you want to change.
+
+#### Example Request
+
+```bash
+curl -X PUT http://localhost:3000/api/alimentos/13 \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "Salmón atlántico",
+    "id_categoria": 1,
+    "calorias": 212,
+    "proteinas": 20,
+    "carbohidratos": 0,
+    "grasas": 14
+  }'
+```
+
+#### Success Response (200 OK)
+
+```json
+{
+  "mensaje": "Alimento actualizado correctamente",
+  "alimento": {
+    "id_alimento": 13,
+    "nombre": "Salmón atlántico",
+    "categoria": "Proteínas",
+    "calorias": 212,
+    "proteinas": "20.00",
+    "carbohidratos": "0.00",
+    "grasas": "14.00"
+  }
+}
+```
+
+<ResponseField name="mensaje" type="string">
+  Confirmation message. Always `"Alimento actualizado correctamente"` on success.
+</ResponseField>
+
+<ResponseField name="alimento" type="object">
+  The food record reflecting its state after the update.
+
+  <Expandable title="alimento fields">
+    <ResponseField name="id_alimento" type="integer">
+      Primary key of the updated record.
+    </ResponseField>
+    <ResponseField name="nombre" type="string">
+      Name of the food item as stored after the update.
+    </ResponseField>
+    <ResponseField name="categoria" type="string">
+      Resolved category name from the linked `Categoria` record.
+    </ResponseField>
+    <ResponseField name="calorias" type="integer">
+      Calorie content per 100 g after the update.
+    </ResponseField>
+    <ResponseField name="proteinas" type="string">
+      Protein content per 100 g as a decimal string after the update.
+    </ResponseField>
+    <ResponseField name="carbohidratos" type="string">
+      Carbohydrate content per 100 g as a decimal string after the update.
+    </ResponseField>
+    <ResponseField name="grasas" type="string">
+      Fat content per 100 g as a decimal string after the update.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                                                     |
+|--------|--------------------------------|-----------------------------------------------------------|
+| 401    | Credenciales no proporcionadas | Missing or invalid JWT token                              |
+| 404    | Alimento no encontrado         | No food record exists with the given `id`                 |
+| 400    | Categoría no válida            | No `Categoria` record exists for the given `id_categoria` |
+
+---
+
+## DELETE /api/alimentos/:id
+
+**Auth required:** Yes — `Authorization: Bearer <access_token>`
+
+Permanently deletes the food record identified by `id`. This action is irreversible.
+
+#### Path Parameter
+
+<ParamField path="id" type="integer" required>
+  Primary key (`id_alimento`) of the food record to delete.
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X DELETE http://localhost:3000/api/alimentos/13 \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..."
+```
+
+#### Success Response (200 OK)
+
+```json
+{ "mensaje": "Alimento eliminado correctamente" }
+```
+
+<ResponseField name="mensaje" type="string">
+  Confirmation message. Always `"Alimento eliminado correctamente"` on success.
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                                             |
+|--------|--------------------------------|---------------------------------------------------|
+| 401    | Credenciales no proporcionadas | Missing or invalid JWT token                      |
+| 404    | Alimento no encontrado         | No food record exists with the given `id`         |

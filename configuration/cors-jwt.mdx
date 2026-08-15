@@ -1,0 +1,113 @@
+---
+title: "CORS and JWT Configuration in NutrIA"
+sidebarTitle: "CORS & JWT"
+description: "How NutrIA configures django-cors-headers for cross-origin requests and djangorestframework-simplejwt for token-based authentication."
+---
+
+NutrIA's API is consumed by a Vite dev server running on a different port than Django, which makes CORS configuration a day-one requirement. On top of that, every protected endpoint is secured with JSON Web Tokens (JWT) issued by `djangorestframework-simplejwt`. Both concerns are configured entirely through environment variables and a few settings blocks in `config/settings.py`, so no code changes are needed when moving between environments.
+
+---
+
+## CORS
+
+Cross-Origin Resource Sharing is handled by the `django-cors-headers` package. The `CorsMiddleware` must appear **before** `CommonMiddleware` in the `MIDDLEWARE` list so that it can inject the appropriate response headers before any other middleware short-circuits the request. This ordering is already applied in `settings.py`:
+
+```python
+MIDDLEWARE = [
+    'django.middleware.security.SecurityMiddleware',
+    'corsheaders.middleware.CorsMiddleware',   # ← must be before CommonMiddleware
+    'django.contrib.sessions.middleware.SessionMiddleware',
+    'django.middleware.common.CommonMiddleware',
+    ...
+]
+```
+
+### Key CORS settings
+
+```python
+CORS_ALLOWED_ORIGINS = _list_env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173')
+CORS_ALLOW_CREDENTIALS = True
+```
+
+| Setting | Default | Description |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | `['http://localhost:5173']` | List of origins that may make cross-origin requests to the API. Parsed from the `CORS_ALLOWED_ORIGINS` environment variable (comma-separated). The default matches the Vite dev server. |
+| `CORS_ALLOW_CREDENTIALS` | `True` | Instructs the browser to include credentials (cookies, `Authorization` headers) in cross-origin requests. Required for the `Authorization: Bearer <token>` header sent by the React frontend. |
+
+<Tip>
+  The `_list_env` helper in `settings.py` splits a comma-separated environment variable into a Python list, so you can allow multiple origins in production by setting `CORS_ALLOWED_ORIGINS=https://app.example.com,https://www.example.com` in `.env`.
+</Tip>
+
+---
+
+## JWT
+
+Token issuance and validation is provided by `djangorestframework-simplejwt`. Lifetimes and the user identifier field are controlled via the `SIMPLE_JWT` dictionary in `settings.py`:
+
+```python
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME':  timedelta(days=int(os.getenv('JWT_ACCESS_TTL_DAYS', '1'))),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=int(os.getenv('JWT_REFRESH_TTL_DAYS', '7'))),
+    'USER_ID_FIELD': 'id_usuario',
+}
+```
+
+| Key | Default | Description |
+|---|---|---|
+| `ACCESS_TOKEN_LIFETIME` | `timedelta(days=1)` | How long an access token is valid. Controlled by the `JWT_ACCESS_TTL_DAYS` environment variable. |
+| `REFRESH_TOKEN_LIFETIME` | `timedelta(days=7)` | How long a refresh token is valid before the user must re-authenticate. Controlled by `JWT_REFRESH_TTL_DAYS`. |
+| `USER_ID_FIELD` | `'id_usuario'` | The field on the user model that simplejwt embeds in the token payload as the subject claim. NutrIA's `Usuario` model uses `id_usuario` as its primary key rather than Django's default `id`, so this override is required for token validation to work correctly. |
+
+---
+
+## Django REST Framework settings
+
+```python
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'core.authentication.UsuarioJWTAuthentication',
+    ),
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.AllowAny',
+    ),
+    'DEFAULT_RENDERER_CLASSES': (
+        'rest_framework.renderers.JSONRenderer',
+    ),
+}
+```
+
+- **`DEFAULT_AUTHENTICATION_CLASSES`** — Uses a custom `UsuarioJWTAuthentication` class in `core/authentication.py`. This subclass resolves the token's `user_id` claim against the `Usuario` model (which uses `id_usuario` as its PK) rather than Django's built-in `User` model.
+- **`DEFAULT_PERMISSION_CLASSES`** — Set to `AllowAny` globally. Individual views that require an authenticated user apply `IsAuthenticated` or a custom permission class explicitly, which keeps the default open for public endpoints (registration, login, token refresh) without extra configuration.
+- **`DEFAULT_RENDERER_CLASSES`** — Locked to `JSONRenderer` so the API never returns HTML (e.g. the Browsable API), which simplifies frontend error handling.
+
+---
+
+## `APPEND_SLASH = False`
+
+```python
+APPEND_SLASH = False
+```
+
+Django's default behaviour is to issue a 301 redirect when a URL is requested without a trailing slash but a pattern exists with one. The React frontend sends requests without trailing slashes (e.g. `GET /api/alimentos`), and following a redirect would strip the `Authorization` header in some browsers. To avoid this, `APPEND_SLASH` is disabled and URL patterns are registered **both with and without** a trailing slash in `config/urls.py`.
+
+<Note>
+  This is a project-wide setting. If you add new endpoints, register both `path('api/resource', ...)` and `path('api/resource/', ...)` in the URL configuration to maintain consistency.
+</Note>
+
+---
+
+## Production checklist
+
+Before deploying NutrIA to a production environment, review every item below:
+
+<Warning>
+  Running with the development defaults in production exposes your application to serious security risks.
+</Warning>
+
+| Item | Action |
+|---|---|
+| `DJANGO_DEBUG` | Set to `False`. Debug mode leaks stack traces and settings values to the browser. |
+| `DJANGO_ALLOWED_HOSTS` | Restrict to your real domain(s), e.g. `app.example.com`. |
+| `DJANGO_SECRET_KEY` | Generate a fresh, long random key. Rotate it if it has ever been committed to version control. |
+| `CORS_ALLOWED_ORIGINS` | Replace `http://localhost:5173` with your production frontend URL(s). Never use `CORS_ALLOW_ALL_ORIGINS = True` in production. |
+| `JWT_ACCESS_TTL_DAYS` | Consider reducing to a shorter window (e.g. a few hours expressed as a fraction of a day, or switch to minutes using `ACCESS_TOKEN_LIFETIME` directly in code) for higher-security deployments. |

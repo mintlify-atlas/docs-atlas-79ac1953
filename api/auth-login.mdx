@@ -1,0 +1,148 @@
+---
+title: "POST /api/auth/login — Authenticate a User"
+sidebarTitle: "POST /auth/login"
+description: "POST /api/auth/login authenticates a user by email and password, returning signed access and refresh JWT tokens on success."
+---
+
+The login endpoint verifies a user's credentials against the database and, if valid, issues a pair of JSON Web Tokens. The **access token** is short-lived and must be attached to every subsequent authenticated request; the **refresh token** is longer-lived and can be exchanged for a new access token without re-entering credentials. No authentication header is required to call this endpoint.
+
+---
+
+## Method and path
+
+```
+POST /api/auth/login
+```
+
+Both `/api/auth/login` and `/api/auth/login/` are accepted — the routes are registered explicitly for both forms because `APPEND_SLASH` is disabled on this project.
+
+**Auth required:** No
+
+---
+
+## Request body
+
+<ParamField body="email" type="string" required>
+  The user's registered email address. The value is stripped of surrounding whitespace and lowercased before the database lookup, so `Usuario@Ejemplo.COM` and `usuario@ejemplo.com` resolve to the same account.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The user's plaintext password. The server verifies it against the bcrypt hash stored in the `contrasena_hash` column using Django's `check_password` helper — the raw password is never persisted.
+</ParamField>
+
+---
+
+## Example request
+
+```bash
+curl -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "usuario@ejemplo.com", "password": "mi_contraseña"}'
+```
+
+---
+
+## Success response — 200 OK
+
+When credentials are valid, the server returns a confirmation message, the full user object, and both JWT tokens.
+
+```json
+{
+  "mensaje": "Login exitoso",
+  "usuario": {
+    "id_usuario": 1,
+    "nombre": "Juan",
+    "email": "usuario@ejemplo.com",
+    "edad": 24,
+    "peso": "82.00",
+    "altura": "175.00",
+    "objetivo": "Bajar de peso",
+    "calorias_diarias": 1800,
+    "id_rol": 2,
+    "fecha_registro": "2024-01-15T10:30:00Z"
+  },
+  "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
+  "refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+}
+```
+
+<ResponseField name="mensaje" type="string">
+  Human-readable confirmation string. Always `"Login exitoso"` on a successful response.
+</ResponseField>
+
+<ResponseField name="usuario" type="object">
+  The authenticated user's profile data, serialized by `UsuarioSerializer`.
+
+  <Expandable title="usuario fields">
+    <ResponseField name="id_usuario" type="integer">
+      Auto-incremented primary key of the user record in the `usuarios` table.
+    </ResponseField>
+
+    <ResponseField name="nombre" type="string">
+      The user's display name (up to 100 characters).
+    </ResponseField>
+
+    <ResponseField name="email" type="string">
+      The user's email address as stored in the database (already lowercased).
+    </ResponseField>
+
+    <ResponseField name="edad" type="integer | null">
+      The user's age in years. Nullable — may be `null` if not provided at registration.
+    </ResponseField>
+
+    <ResponseField name="peso" type="string | null">
+      Body weight in kilograms, serialized as a decimal string (e.g. `"82.00"`). Nullable.
+    </ResponseField>
+
+    <ResponseField name="altura" type="string | null">
+      Height in centimeters, serialized as a decimal string (e.g. `"175.00"`). Nullable.
+    </ResponseField>
+
+    <ResponseField name="objetivo" type="string | null">
+      The user's stated dietary or fitness goal (e.g. `"Bajar de peso"`). Nullable.
+    </ResponseField>
+
+    <ResponseField name="calorias_diarias" type="integer | null">
+      The user's recommended daily calorie target. Nullable.
+    </ResponseField>
+
+    <ResponseField name="id_rol" type="integer">
+      Foreign key referencing the user's role in the `roles` table. The default role assigned at registration is `2`.
+    </ResponseField>
+
+    <ResponseField name="fecha_registro" type="string">
+      ISO 8601 timestamp of when the account was created. Set automatically by the server (`auto_now_add=True`) and is read-only.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="access" type="string">
+  A short-lived JWT access token. Include this in the `Authorization: Bearer <token>` header on every protected request. Expires according to `JWT_ACCESS_TTL_DAYS` (default: 1 day).
+</ResponseField>
+
+<ResponseField name="refresh" type="string">
+  A longer-lived JWT refresh token. Use it with `POST /api/auth/refresh` to obtain a new access token without re-authenticating. Expires after 7 days by default.
+</ResponseField>
+
+---
+
+## Error responses
+
+| Status | Error message | Cause |
+|--------|---------------|-------|
+| `400 Bad Request` | `Email y contraseña son requeridos` | The request body is missing the `email` field, the `password` field, or both. |
+| `401 Unauthorized` | `Correo no registrado` | No user record exists with the provided email address. |
+| `401 Unauthorized` | `Contraseña incorrecta` | The email matches an existing account, but `check_password` returns `False` for the given password. |
+
+---
+
+## Using the token
+
+Attach the access token as a Bearer credential in the `Authorization` header of any subsequent request that requires authentication:
+
+```bash
+curl http://localhost:3000/api/usuarios \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..."
+```
+
+When the access token expires, exchange your refresh token for a new one via [`POST /api/auth/refresh`](/api/auth-refresh) — there is no need to log in again until the refresh token itself expires.

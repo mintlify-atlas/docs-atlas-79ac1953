@@ -1,0 +1,169 @@
+---
+title: "Authentication: JWT Login and Registration Flow"
+sidebarTitle: "Authentication"
+description: "NutrIA uses JWT-based authentication with a custom UsuarioJWTAuthentication class, issuing access/refresh token pairs tied to the Usuario model."
+---
+
+NutrIA's authentication layer is built on **SimpleJWT** and extended with a custom `UsuarioJWTAuthentication` class that resolves authenticated users against NutrIA's own `Usuario` model — not Django's built-in `auth.User`. This means every protected request is validated against the `id_usuario` primary key embedded in the token, giving you full control over the user schema without coupling to Django's default user system.
+
+## How It Works
+
+The `UsuarioJWTAuthentication` class extends SimpleJWT's `JWTAuthentication` and overrides `get_user()` to look up the `Usuario` table by `id_usuario` instead of Django's default `id` field.
+
+```python
+class UsuarioJWTAuthentication(JWTAuthentication):
+    """Autentica con JWT contra el modelo Usuario (PK = id_usuario)."""
+
+    def get_user(self, validated_token):
+        try:
+            user_id = validated_token[api_settings.USER_ID_CLAIM]
+        except KeyError:
+            raise InvalidToken('El token no contiene un identificador de usuario')
+
+        try:
+            return Usuario.objects.get(id_usuario=user_id)
+        except Usuario.DoesNotExist:
+            raise InvalidToken('Usuario no encontrado')
+```
+
+This class is registered globally in `REST_FRAMEWORK.DEFAULT_AUTHENTICATION_CLASSES` inside `settings.py`, so it applies to every API endpoint automatically.
+
+## Token Lifetimes
+
+Both token lifetimes are controlled by environment variables so they can be adjusted per environment without code changes.
+
+| Token   | Default | Environment Variable     |
+|---------|---------|--------------------------|
+| Access  | 1 day   | `JWT_ACCESS_TTL_DAYS`    |
+| Refresh | 7 days  | `JWT_REFRESH_TTL_DAYS`   |
+
+```bash
+# .env example
+JWT_ACCESS_TTL_DAYS=1
+JWT_REFRESH_TTL_DAYS=7
+```
+
+<Note>
+  The `USER_ID_FIELD` in `SIMPLE_JWT` settings is set to `id_usuario` to match NutrIA's custom primary key. Changing this value will break token resolution.
+</Note>
+
+## Login Flow
+
+<Steps>
+  <Step title="Submit credentials">
+    Send a `POST` request to `/api/auth/login` with the user's email and password in the request body.
+
+    ```javascript
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: form.email, password: form.password }),
+    });
+    const data = await res.json();
+    // data.access   — JWT access token
+    // data.refresh  — JWT refresh token
+    // data.usuario  — user object
+    ```
+  </Step>
+  <Step title="Receive the token pair">
+    On success the server returns HTTP `200` with a JSON body containing the access token, the refresh token, and the full user object serialized by `UsuarioSerializer`.
+
+    ```json
+    {
+      "mensaje": "Login exitoso",
+      "access": "<access_token>",
+      "refresh": "<refresh_token>",
+      "usuario": {
+        "id_usuario": 3,
+        "nombre": "Ana García",
+        "email": "ana@example.com",
+        "edad": 28,
+        "peso": "62.50",
+        "altura": "165.00",
+        "objetivo": "Mantener peso",
+        "calorias_diarias": 2000,
+        "id_rol": 2,
+        "fecha_registro": "2026-01-15T10:30:00Z"
+      }
+    }
+    ```
+  </Step>
+  <Step title="Store the tokens client-side">
+    Persist the access and refresh tokens (e.g., in `localStorage` or React state) and attach the access token to every subsequent request via the `Authorization` header.
+  </Step>
+</Steps>
+
+## Registration Flow
+
+New users are created via `POST /api/usuarios`. The request body is validated by `UsuarioRegistroSerializer`, which hashes the plain-text password using Django's `make_password` before writing to the database.
+
+```json
+// POST /api/usuarios
+{
+  "nombre": "Ana García",
+  "email": "ana@example.com",
+  "contrasena_hash": "myplainpassword",
+  "edad": 28,
+  "peso": 62.5,
+  "altura": 165
+}
+```
+
+On success the API returns HTTP `201 Created`:
+
+```json
+{ "mensaje": "Usuario creado correctamente" }
+```
+
+<Note>
+  The `id_rol` field defaults to `2` (Usuario) when omitted. Pass `id_rol: 1` only when programmatically creating administrator accounts.
+</Note>
+
+## Using the Access Token
+
+Include the access token as a `Bearer` token in the `Authorization` header on every protected request:
+
+```bash
+GET /api/usuarios
+Authorization: Bearer <access_token>
+```
+
+Endpoints that require authentication and receive no token — or receive an invalid/expired one — respond with HTTP `401`:
+
+```json
+{ "error": "Credenciales no proporcionadas" }
+```
+
+## Refreshing the Access Token
+
+When the access token expires, obtain a new one by sending the refresh token to the SimpleJWT refresh endpoint:
+
+```bash
+POST /api/auth/refresh
+Content-Type: application/json
+
+{ "refresh": "<refresh_token>" }
+```
+
+A valid refresh token returns a new access token:
+
+```json
+{ "access": "<new_access_token>" }
+```
+
+<Warning>
+  Refresh tokens are long-lived (7 days by default). Store them securely and never expose them in URLs or public logs.
+</Warning>
+
+## Roles
+
+NutrIA ships with two built-in roles stored in the `roles` table.
+
+<CardGroup cols={2}>
+  <Card title="Administrador" icon="shield-halved">
+    `id_rol = 1` — Reserved for platform administrators. Can be assigned during programmatic user creation.
+  </Card>
+  <Card title="Usuario" icon="user">
+    `id_rol = 2` — Standard user role. Assigned automatically to every new registration when `id_rol` is omitted from the request body.
+  </Card>
+</CardGroup>

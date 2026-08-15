@@ -1,0 +1,229 @@
+---
+title: "Set Up the NutrIA Django Backend"
+sidebarTitle: "Backend Setup"
+description: "Start the PostgreSQL container, create a Python virtualenv, install dependencies, configure .env, run migrations, and launch the Django server."
+---
+
+The NutrIA backend is a **Django 6 REST API** that handles authentication, user management, and the food library. It connects to a PostgreSQL 16 database running in Docker inside WSL, and exposes its API on port **3000** — the port the Vite frontend proxy expects. Follow the steps below from the root of the repository on Windows.
+
+<Note>
+  Make sure the [prerequisites](/getting-started/prerequisites) are satisfied
+  and that your WSL Debian terminal is open before you begin.
+</Note>
+
+## Steps
+
+<Steps>
+  <Step title="Start the PostgreSQL Docker container">
+    Open a **WSL Debian** terminal, navigate to the `nutria-backend/` directory inside WSL, and bring up the container:
+
+    ```bash
+    cd /mnt/c/Users/<your-user>/path/to/nutrIA/nutria-backend
+    docker compose up -d
+    ```
+
+    Docker pulls `postgres:16-alpine` on the first run, creates a persistent volume called `postgres_data`, and starts the `nutria-db` container. Verify it is healthy:
+
+    ```bash
+    docker ps
+    # nutria-db should show status: Up (healthy)
+
+    docker logs nutria-db
+    # Last line should read: database system is ready to accept connections
+    ```
+
+    <Tip>
+      The `docker-compose.yml` sets `restart: unless-stopped`, so the container
+      starts automatically every time you open WSL — you normally won't need to
+      run this command again.
+    </Tip>
+
+    The full `docker-compose.yml` used by NutrIA:
+
+    ```yaml
+    services:
+      db:
+        image: postgres:16-alpine
+        container_name: nutria-db
+        restart: unless-stopped
+        environment:
+          POSTGRES_DB: ${DB_NAME:-nutria}
+          POSTGRES_USER: ${DB_USER:-nutria}
+          POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}
+        ports:
+          - "${DB_PORT:-5432}:5432"
+        volumes:
+          - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+          test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nutria} -d ${DB_NAME:-nutria}"]
+          interval: 5s
+          timeout: 5s
+          retries: 12
+
+    volumes:
+      postgres_data:
+    ```
+  </Step>
+
+  <Step title="Create and activate the Python virtualenv">
+    Back in **PowerShell on Windows**, from the repository root, create the virtual environment and activate it:
+
+    ```powershell
+    python -m venv env
+    env\Scripts\activate
+    ```
+
+    Your prompt should now be prefixed with `(env)`, confirming the virtualenv is active.
+
+    <Note>
+      The virtualenv lives at `env/` in the repository root, one level above
+      `nutria-backend/`. All subsequent Python and Django commands assume it is
+      active.
+    </Note>
+  </Step>
+
+  <Step title="Install Python dependencies">
+    Install all backend packages from `nutria-backend/requirements.txt`:
+
+    ```powershell
+    pip install -r nutria-backend\requirements.txt
+    ```
+
+    The full dependency list:
+
+    ```text
+    Django==6.1
+    djangorestframework==3.18.0
+    djangorestframework-simplejwt==5.5.1
+    django-cors-headers==4.9.0
+    psycopg[binary]==3.3.4
+    python-dotenv==1.2.2
+    ```
+
+    | Package | Version | Purpose |
+    |---|---|---|
+    | Django | 6.1 | Web framework |
+    | djangorestframework | 3.18.0 | REST API toolkit |
+    | djangorestframework-simplejwt | 5.5.1 | JWT authentication |
+    | django-cors-headers | 4.9.0 | CORS handling for the frontend |
+    | psycopg[binary] | 3.3.4 | PostgreSQL driver |
+    | python-dotenv | 1.2.2 | Loads `.env` into `os.environ` |
+  </Step>
+
+  <Step title="Configure the .env file">
+    Copy the example environment file to `.env` and fill in the required values:
+
+    ```powershell
+    copy nutria-backend\.env.example nutria-backend\.env
+    ```
+
+    Open `nutria-backend/.env` in your editor. The full template is:
+
+    ```ini
+    # ============================================================
+    # NutrIA Backend - Variables de entorno
+    # Copia este archivo a .env y completa los valores.
+    # ============================================================
+
+    # ---------- Django ----------
+    # Clave secreta (genera una nueva con: python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())")
+    DJANGO_SECRET_KEY=
+    # Debug (False en producción)
+    DJANGO_DEBUG=True
+    # Hosts permitidos, separados por coma
+    DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+    # Puerto donde corre el backend Django (3000 = el proxy de Vite lo espera)
+    DJANGO_PORT=3000
+    # Zona horaria
+    DJANGO_TIME_ZONE=UTC
+    # Orígenes CORS permitidos, separados por coma
+    CORS_ALLOWED_ORIGINS=http://localhost:5173
+
+    # ---------- Base de datos (PostgreSQL en Docker) ----------
+    DB_NAME=nutria
+    DB_USER=nutria
+    # Obligatoria: la usa el contenedor postgres para crear el usuario
+    DB_PASSWORD=
+    DB_HOST=localhost
+    DB_PORT=5432
+
+    # ---------- JWT ----------
+    # Duración en días de los tokens
+    JWT_ACCESS_TTL_DAYS=1
+    JWT_REFRESH_TTL_DAYS=7
+    ```
+
+    **Key variables to fill in:**
+
+    | Variable | What to set |
+    |---|---|
+    | `DJANGO_SECRET_KEY` | Generate a secure key (see command below) |
+    | `DB_PASSWORD` | A strong password — must match what the Docker container uses |
+    | `DJANGO_PORT` | Leave as `3000` (the Vite proxy targets this port) |
+    | `CORS_ALLOWED_ORIGINS` | Leave as `http://localhost:5173` for local development |
+    | `JWT_ACCESS_TTL_DAYS` | Leave as `1` (access token expires in 1 day) |
+    | `JWT_REFRESH_TTL_DAYS` | Leave as `7` (refresh token expires in 7 days) |
+
+    Generate a `DJANGO_SECRET_KEY` by running:
+
+    ```powershell
+    python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+    ```
+
+    Copy the output and paste it as the value for `DJANGO_SECRET_KEY`.
+
+    <Warning>
+      `DB_PASSWORD` must be set **before** `docker compose up -d` creates the
+      database. If the container was already started without it, run
+      `docker compose down -v` in WSL to reset the volume, set `DB_PASSWORD` in
+      `.env`, then run `docker compose up -d` again.
+    </Warning>
+
+    <Note>
+      The Django settings file sets `APPEND_SLASH = False`, so the API accepts
+      requests both with and without a trailing slash — e.g. both
+      `/api/auth/login` and `/api/auth/login/` work correctly.
+    </Note>
+  </Step>
+
+  <Step title="Run database migrations">
+    Apply all Django migrations to create the database schema:
+
+    ```powershell
+    env\Scripts\python.exe nutria-backend\manage.py migrate
+    ```
+
+    You should see output ending with something like:
+
+    ```
+    Applying core.0001_initial... OK
+    ```
+
+    <Tip>
+      If you ever modify a model in `core/models.py`, generate a new migration
+      first with `python manage.py makemigrations core`, then re-run `migrate`.
+    </Tip>
+  </Step>
+
+  <Step title="Start the Django development server">
+    Launch the backend on port **3000**:
+
+    ```powershell
+    env\Scripts\python.exe nutria-backend\manage.py runserver 3000
+    ```
+
+    When the server is ready you will see:
+
+    ```
+    Starting development server at http://127.0.0.1:3000/
+    Quit the server with CONTROL-C.
+    ```
+
+    Confirm the API is responding by opening `http://localhost:3000/api/alimentos` in your browser — it should return a JSON array (empty if you haven't run the seed yet).
+  </Step>
+</Steps>
+
+## Next steps
+
+- Populate the database with sample roles, categories, and foods → [Database Seed](/getting-started/database-seed)
+- Start the React frontend → [Frontend Setup](/getting-started/frontend-setup)

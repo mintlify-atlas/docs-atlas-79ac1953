@@ -1,0 +1,141 @@
+---
+title: "NutrIA Architecture and Repository Structure"
+sidebarTitle: "Architecture"
+description: "NutrIA runs across Windows and WSL 2 (Debian/Docker). This page covers the system topology, Vite proxy, repository layout, and the browser-to-database data flow."
+---
+
+NutrIA's runtime spans two environments on the same machine: the React frontend and the Django backend both run as native Windows processes, while PostgreSQL lives in a Docker container inside WSL 2 (Debian). WSL 2's automatic localhost port-forwarding bridges the two environments, so Django simply connects to `localhost:5432` without any extra network configuration. Understanding this split is essential before making changes to ports, environment variables, or the Docker setup.
+
+## System Topology
+
+```
+        Windows                         WSL (Debian)
+┌───────────────────────┐      ┌──────────────────────────┐
+│  Frontend (Vite)      │      │  Docker Engine           │
+│  http://localhost:5173│─────▶│   └─ Contenedor nutria-db│
+│        │ proxy /api   │      │      PostgreSQL 16        │
+│        ▼              │      │      localhost:5432       │
+│  Backend (Django)     │◀────┤                           │
+│  http://localhost:3000│  WSL2│  (localhost forwarding)  │
+└───────────────────────┘      └──────────────────────────┘
+```
+
+Three processes are involved in every development session:
+
+1. **`nutria-db`** — a `postgres:16-alpine` Docker container running inside WSL 2 Debian, configured with `restart: always` so it starts automatically when Docker starts.
+2. **Django dev server** — `manage.py runserver 3000` running in Windows PowerShell, connected to the database through the WSL 2 forwarded port.
+3. **Vite dev server** — `bun run dev` running in Windows PowerShell, serving the React app at `:5173` and proxying all `/api/*` requests to Django at `:3000`.
+
+## Vite Proxy
+
+The frontend never calls the Django backend directly from the browser. Instead, `nutria-frontend/vite.config.js` configures a Vite development proxy that rewrites `/api/*` requests to `http://localhost:3000`:
+
+```js
+server: {
+  proxy: {
+    '/api': 'http://localhost:3000'
+  }
+}
+```
+
+This means the browser always communicates with a single origin (`localhost:5173`), which eliminates CORS preflight issues during development. Django is additionally configured with `django-cors-headers` allowing `http://localhost:5173` as a trusted origin (`CORS_ALLOWED_ORIGINS`), so direct API calls — such as from a REST client or automated tests — also work without issues.
+
+<Note>
+  Because the proxy forwards to port **3000**, Django must always be started with `manage.py runserver 3000`. Starting it on any other port will silently break all API calls from the frontend.
+</Note>
+
+## Repository Structure
+
+```
+nutrIA/
+├── env/                          # Python 3.14 virtualenv (Django 6.1 + deps)
+├── nutria-backend/               # Django backend (active)
+│   ├── config/                   # Django project: settings, urls, wsgi, asgi
+│   ├── core/                     # Main app: models, views, serializers, auth, admin
+│   │   ├── management/
+│   │   │   └── commands/
+│   │   │       └── seed.py       # Populates roles, categories, and 12 sample foods
+│   │   ├── authentication.py     # Custom JWT auth resolving Usuario by id_usuario
+│   │   ├── models.py             # Rol, Usuario, Categoria, Alimento
+│   │   ├── serializers.py        # DRF serializers for all models
+│   │   ├── views.py              # API views (login, refresh, usuarios, alimentos)
+│   │   └── urls.py               # URL patterns for core (registered with/without trailing slash)
+│   ├── .env.example              # Documented environment variable template
+│   ├── docker-compose.yml        # PostgreSQL 16 container definition
+│   ├── requirements.txt          # Python dependencies
+│   └── manage.py
+├── nutria-backend-old/           # Legacy Express + SQL Server backend (reference only)
+└── nutria-frontend/              # React + Vite frontend
+    └── src/
+        ├── App.jsx               # Dashboard: login, goal, progress, routines, food library
+        ├── Registro.jsx          # User registration screen
+        └── Alimentos.jsx         # Standalone food library with category filters
+```
+
+## Directory Descriptions
+
+### `config/` — Django Project Package
+
+Contains the standard Django project files: `settings.py` (all configuration loaded from `.env` via `python-dotenv`), `urls.py` (root URL dispatcher including `/admin/` and the `core` API routes), and `wsgi.py` / `asgi.py` for deployment. `APPEND_SLASH = False` is set here so the frontend can call endpoints without a trailing slash.
+
+### `core/` — Main Application
+
+The single Django app that owns all business logic:
+
+- **`models.py`** defines four ORM models — `Rol`, `Usuario`, `Categoria`, and `Alimento` — mapped to the `roles`, `usuarios`, `categorias`, and `alimentos` database tables respectively. `Usuario` implements `is_authenticated = True` as a property so DRF permission checks work without Django's built-in `AbstractBaseUser`.
+- **`authentication.py`** provides `UsuarioJWTAuthentication`, a custom class that decodes the Bearer token and resolves the `id_usuario` claim against the `Usuario` model. This is wired into DRF via `DEFAULT_AUTHENTICATION_CLASSES` in `settings.py`.
+- **`serializers.py`** and **`views.py`** expose the full REST API: login, token refresh, user registration, and CRUD operations on foods.
+- **`admin.py`** registers all four models with `list_display`, `search_fields`, and `list_filter` so the Django admin panel at `/admin/` provides a usable management interface out of the box.
+
+### `nutria-frontend/src/` — React Application
+
+Three components cover the entire user-facing surface:
+
+- **`App.jsx`** — the main dashboard rendered after login. Reads `objetivo` and `calorias_diarias` from the authenticated user object returned by `POST /api/auth/login`, and renders progress, workout routines, and the embedded food library. Login is handled by the nested `HeroLogin` component in the same file.
+- **`Registro.jsx`** — standalone registration screen. Calls `POST /api/usuarios` with the user's details; the `contrasena_hash` field receives the plain-text password, which Django hashes server-side using `make_password`.
+- **`Alimentos.jsx`** — standalone food library view with client-side filtering by category, backed by `GET /api/alimentos`.
+
+### `nutria-backend-old/` — Legacy Backend (Reference Only)
+
+The original Express + SQL Server backend is preserved here for historical reference and API contract comparison. It is not run as part of the current development workflow. The Django backend was built to expose the same API contract as this legacy service.
+
+## Data Flow
+
+Every user interaction follows the same path through the stack:
+
+```
+Browser (localhost:5173)
+    │
+    │  HTTP request  (e.g. POST /api/auth/login)
+    ▼
+Vite Dev Server  (:5173)
+    │
+    │  Proxy: /api/* → http://localhost:3000
+    ▼
+Django Dev Server  (:3000)
+    │
+    │  ORM query via psycopg3
+    ▼
+PostgreSQL 16  (:5432, Docker / WSL 2)
+    │
+    │  Query result
+    ▼
+Django  →  JSON response  →  Vite proxy  →  Browser
+```
+
+Django uses `psycopg[binary]` 3.3.4 (psycopg3) as the database adapter. All queries go through Django's ORM; there is no raw SQL in the application code.
+
+## Technology Versions
+
+| Component | Technology | Version |
+|---|---|---|
+| Backend runtime | Python | 3.14 |
+| Web framework | Django | 6.1 |
+| REST API layer | Django REST Framework | 3.18.0 |
+| JWT tokens | djangorestframework-simplejwt | 5.5.1 |
+| CORS middleware | django-cors-headers | 4.9.0 |
+| DB adapter | psycopg\[binary\] (psycopg3) | 3.3.4 |
+| Frontend library | React | 19.2 |
+| Build & dev server | Vite | 8.0 |
+| Frontend package manager | Bun | latest |
+| Database | PostgreSQL | 16 |

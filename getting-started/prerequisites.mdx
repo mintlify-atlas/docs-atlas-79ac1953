@@ -1,0 +1,93 @@
+---
+title: "Prerequisites for Running NutrIA Locally"
+sidebarTitle: "Prerequisites"
+description: "Everything you need before setting up NutrIA: Windows 10/11, WSL 2, Docker Engine, Python 3.14, Bun, and PostgreSQL 16."
+---
+
+Before you can run NutrIA on your machine, make sure all the tools below are installed and working. The project is designed to run on **Windows 10/11**, with the PostgreSQL database container living inside **WSL 2 (Debian)** and both the Django backend and the React frontend running natively on Windows. Taking a few minutes to verify each requirement now will save you debugging time later.
+
+## Required tools
+
+| Tool | Version | Where it runs | Notes |
+|---|---|---|---|
+| Windows | 10 or 11 | — | WSL 2 requires a compatible Windows build |
+| WSL 2 + Debian | — | Windows feature | Hosts Docker Engine and the Postgres container |
+| Docker Engine + Compose | — | Inside Debian (WSL) | Runs the `nutria-db` PostgreSQL container |
+| Python | 3.14 | Windows | Used to run Django and manage the virtualenv |
+| Bun | Latest | Windows | Package manager and dev-server runner for the frontend |
+| PostgreSQL | 16 | Docker container (`nutria-db`) | Managed entirely through `docker-compose.yml` |
+
+### Why this layout?
+
+NutrIA's architecture keeps the database isolated inside Docker/WSL while the application processes run on Windows. WSL 2 automatically forwards `localhost:5432` to the container, so Django connects to Postgres over `localhost` without any extra networking configuration.
+
+```
+        Windows                         WSL (Debian)
+┌───────────────────────┐      ┌──────────────────────────┐
+│  Frontend (Vite)      │      │  Docker Engine           │
+│  http://localhost:5173│─────▶│   └─ Container nutria-db │
+│        │ proxy /api   │      │      PostgreSQL 16        │
+│        ▼              │      │      localhost:5432       │
+│  Backend (Django)     │◀────┤                           │
+│  http://localhost:3000│  WSL2│  (localhost forwarding)  │
+└───────────────────────┘      └──────────────────────────┘
+```
+
+## Verify your environment
+
+Run the following commands to confirm each tool is available before continuing.
+
+**WSL 2 and Debian** — in PowerShell:
+
+```powershell
+wsl -l -v
+```
+
+The output should show `Debian` with `VERSION 2`. If you see version 1, convert it:
+
+```powershell
+wsl --set-version Debian 2
+```
+
+**Docker** — inside a Debian WSL terminal:
+
+```bash
+docker --version
+docker compose version
+```
+
+**Python** — in PowerShell:
+
+```powershell
+python --version
+# Expected: Python 3.14.x
+```
+
+**Bun** — in PowerShell:
+
+```powershell
+bun --version
+```
+
+<Note>
+  If WSL 2 and Docker are already installed and the `nutria-db` container is
+  running, you can skip straight to [Backend Setup](/getting-started/backend-setup).
+</Note>
+
+## Installing missing tools
+
+If any of the tools above are missing, follow the upstream installation guides:
+
+- **WSL 2 + Debian** — open PowerShell as administrator and run `wsl --install -d Debian`, then restart Windows.
+- **Docker Engine** — inside Debian, run `sudo apt update && sudo apt install -y docker.io docker-compose-v2`, then `sudo systemctl enable docker && sudo systemctl start docker`.
+- **Python 3.14** — download the Windows installer from [python.org](https://www.python.org/downloads/).
+- **Bun** — in PowerShell, run `powershell -c "irm bun.sh/install.ps1 | iex"`.
+
+<Tip>
+  Add your Linux user to the `docker` group so you never need `sudo` with Docker
+  commands: `sudo usermod -aG docker $USER`, then close and reopen your WSL terminal.
+</Tip>
+
+Once every tool passes its version check, continue to the next step.
+
+[Set up the backend →](/getting-started/backend-setup)

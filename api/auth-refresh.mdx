@@ -1,0 +1,68 @@
+---
+title: "POST /api/auth/refresh — Refresh an Access Token"
+sidebarTitle: "POST /auth/refresh"
+description: "POST /api/auth/refresh exchanges a valid refresh token for a new access token using SimpleJWT's built-in TokenRefreshView with no custom logic."
+---
+
+Access tokens issued by `POST /api/auth/login` are intentionally short-lived. Rather than requiring users to re-enter their credentials when a token expires, clients can present the longer-lived refresh token to this endpoint and receive a fresh access token immediately. The endpoint is handled entirely by SimpleJWT's built-in `TokenRefreshView` — there is no custom application logic involved.
+
+---
+
+## Method and path
+
+```
+POST /api/auth/refresh
+```
+
+Both `/api/auth/refresh` and `/api/auth/refresh/` are accepted — the routes are registered explicitly for both forms because `APPEND_SLASH` is disabled on this project.
+
+**Auth required:** No — but a valid, non-expired refresh token must be present in the request body.
+
+**Handler:** SimpleJWT `TokenRefreshView` (no custom logic)
+
+---
+
+## Request body
+
+<ParamField body="refresh" type="string" required>
+  A valid, non-expired refresh JWT obtained from a previous call to [`POST /api/auth/login`](/api/auth-login). The token is verified by SimpleJWT before a new access token is issued.
+</ParamField>
+
+---
+
+## Example request
+
+```bash
+curl -X POST http://localhost:3000/api/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."}'
+```
+
+---
+
+## Success response — 200 OK
+
+A successful call returns a single new access token. The refresh token itself is not rotated — the same refresh token remains valid until it expires.
+
+```json
+{
+  "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+}
+```
+
+<ResponseField name="access" type="string">
+  A new short-lived JWT access token. Replace the expired token in your client and include this value in the `Authorization: Bearer <token>` header on subsequent protected requests. Valid for `JWT_ACCESS_TTL_DAYS` days (default: 1 day).
+</ResponseField>
+
+---
+
+## Error responses
+
+| Status | Cause |
+|--------|-------|
+| `400 Bad Request` | The `refresh` field is missing from the request body, or the token string is malformed and cannot be decoded. |
+| `401 Unauthorized` | The refresh token's signature is invalid, it has been tampered with, or it has passed its 7-day expiry window. |
+
+<Note>
+  Refresh tokens expire after **7 days** by default. Once a refresh token expires, it cannot be used to obtain a new access token — the user must authenticate again from scratch via [`POST /api/auth/login`](/api/auth-login).
+</Note>

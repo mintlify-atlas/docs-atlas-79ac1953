@@ -1,0 +1,68 @@
+---
+title: "NutrIA: AI-Assisted Nutrition Tracking Platform"
+sidebarTitle: "Introduction"
+description: "NutrIA is a full-stack nutrition web app with a React 19 + Vite frontend and a Django 6 REST API backend. This documentation covers setup, architecture, and API reference."
+---
+
+NutrIA is an AI-assisted nutrition tracking web application that helps users monitor their weight, set daily caloric goals, manage workout routines, and explore a comprehensive food library — all through a clean, reactive interface. These docs are aimed at developers who want to run the project locally, understand how its components fit together, or extend its functionality.
+
+## What NutrIA Does
+
+NutrIA is built around four core capabilities:
+
+- **User registration & JWT authentication** — users sign up with personal details (name, email, age, weight, height) and authenticate via short-lived access tokens and long-lived refresh tokens issued by `djangorestframework-simplejwt`.
+- **Food library** — a seeded catalogue of foods (`Alimento`) with calories (kcal per 100 g) and full macronutrient breakdown (protein, carbohydrates, fat), organised into categories such as Proteínas, Carbohidratos, Grasas, and Bebidas.
+- **Personal dashboard** — after login the dashboard reads the authenticated user's `objetivo` (goal, e.g. "Bajar de peso") and `calorias_diarias` (daily caloric target) from their profile, and surfaces weight-tracking progress and workout routines.
+- **AI assistant chat interface** — a chat panel is included in the frontend for conversational nutrition guidance; the AI integration endpoint is on the roadmap and will be wired to the backend in a future release.
+
+## Tech Stack
+
+| Layer | Technology | Version |
+|---|---|---|
+| Backend framework | Django | 6.1 |
+| REST API | Django REST Framework | 3.18.0 |
+| Authentication | djangorestframework-simplejwt | 5.5.1 |
+| CORS | django-cors-headers | 4.9.0 |
+| DB adapter | psycopg\[binary\] | 3.3.4 |
+| Runtime | Python | 3.14 |
+| Frontend framework | React | 19.2 |
+| Build tool | Vite | 8.0 |
+| Package manager | Bun | latest |
+| Database | PostgreSQL | 16 |
+
+<Note>
+  The backend runs on Windows, while PostgreSQL 16 runs inside a Docker container within WSL 2 (Debian). WSL 2's automatic port-forwarding makes the database reachable at `localhost:5432` from Windows without any extra configuration.
+</Note>
+
+## Where to Go Next
+
+<CardGroup cols={2}>
+  <Card
+    title="Architecture"
+    icon="sitemap"
+    href="/architecture"
+  >
+    Understand the system topology, Vite proxy setup, repository layout, and data flow from browser to database.
+  </Card>
+  <Card
+    title="Prerequisites"
+    icon="list-check"
+    href="/getting-started/prerequisites"
+  >
+    Everything you need before running NutrIA — WSL 2, Docker Engine, Python 3.14, and Bun.
+  </Card>
+  <Card
+    title="Authentication"
+    icon="lock"
+    href="/features/authentication"
+  >
+    How JWT registration and login work, token lifetimes, and the custom `UsuarioJWTAuthentication` backend.
+  </Card>
+  <Card
+    title="Login API Reference"
+    icon="code"
+    href="/api/auth-login"
+  >
+    Full reference for `POST /api/auth/login` and `POST /api/auth/refresh`, including request bodies and response shapes.
+  </Card>
+</CardGroup>

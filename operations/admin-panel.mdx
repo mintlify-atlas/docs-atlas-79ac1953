@@ -1,0 +1,150 @@
+---
+title: "Django Admin Panel for NutrIA Management"
+sidebarTitle: "Admin Panel"
+description: "How to access and use the Django admin panel to manage NutrIA users, roles, food categories, and the food library."
+---
+
+Django ships a built-in administration interface that NutrIA uses to manage its four core models — `Rol`, `Usuario`, `Categoria`, and `Alimento` — without writing SQL. The admin panel is available at `http://localhost:3000/admin/` whenever the backend is running and gives you full CRUD access, search, and filtering on every registered model. It is especially useful for verifying that the seed command ran correctly, fixing data conflicts, and inspecting user profiles during development.
+
+## Accessing the admin panel
+
+### 1. Create a superuser
+
+The panel requires a **Django superuser** — a standard Django `auth.User` account that is entirely separate from the NutrIA `Usuario` model. Create one before accessing the panel for the first time:
+
+```bash
+python nutria-backend\manage.py createsuperuser --username admin --email admin@nutria.dev
+```
+
+Django will prompt you to enter and confirm a password. The username and email above are suggestions; use any values you prefer.
+
+<Note>
+  The superuser account lives in Django's built-in `auth_user` table and is used exclusively to log in to `/admin/`. It is **not** a NutrIA `Usuario` and will not appear in the app's user list or be subject to JWT authentication. To test the app's own registration and login flow, create a separate NutrIA user through the signup page at `http://localhost:5173` or via `POST /api/usuarios`.
+</Note>
+
+### 2. Log in
+
+1. Make sure the Django backend is running: `python nutria-backend\manage.py runserver 3000`
+2. Open [http://localhost:3000/admin/](http://localhost:3000/admin/) in your browser.
+3. Enter the username and password you chose when creating the superuser.
+
+You will land on the admin index page listing all registered model sections.
+
+---
+
+## Registered models
+
+The following four models are registered in `core/admin.py` and fully manageable through the interface:
+
+### Rol
+
+Displays the `id_rol` and `nombre` columns. You can search roles by name.
+
+| Action | Available |
+|--------|-----------|
+| List all roles | ✅ |
+| Search by name | ✅ |
+| Create a new role | ✅ |
+| Edit an existing role | ✅ |
+| Delete a role | ✅ |
+
+The seed command creates exactly two roles: **Administrador** (id 1) and **Usuario** (id 2). Roles are protected from deletion if any `Usuario` is assigned to them (the FK uses `on_delete=PROTECT`).
+
+### Usuario
+
+Displays `id_usuario`, `nombre`, `email`, `rol`, and `fecha_registro`. You can search by `nombre` or `email`, and filter the list by `rol`.
+
+| Action | Available |
+|--------|-----------|
+| List all users | ✅ |
+| Search by name or email | ✅ |
+| Filter by role | ✅ |
+| Create a new user | ✅ |
+| Edit profile fields | ✅ |
+| Delete a user | ✅ |
+
+Each user record exposes the full set of profile fields defined in `core/models.py`:
+
+| Field | Description |
+|-------|-------------|
+| `nombre` | Full name |
+| `email` | Unique login email |
+| `contrasena_hash` | Hashed password (managed by Django's `make_password`) |
+| `edad` | Age in years (optional) |
+| `peso` | Body weight in kg, decimal (optional) |
+| `altura` | Height in cm, decimal (optional) |
+| `objetivo` | Goal string, e.g. `"Bajar de peso"` (optional) |
+| `calorias_diarias` | Daily calorie target in kcal (optional) |
+| `rol` | Foreign key to `Rol` |
+| `fecha_registro` | Registration timestamp (auto-set, read-only) |
+
+<Tip>
+  The dashboard reads `objetivo` and `calorias_diarias` from the logged-in user's profile. If these fields are `null`, the relevant dashboard cards will appear empty. Use the admin to fill them in quickly during development or testing without going through the app UI.
+</Tip>
+
+### Categoria
+
+Displays `id_categoria` and `nombre`. You can search categories by name.
+
+| Action | Available |
+|--------|-----------|
+| List all categories | ✅ |
+| Search by name | ✅ |
+| Create a new category | ✅ |
+| Edit a category | ✅ |
+| Delete a category | ✅ |
+
+Categories are protected from deletion while any `Alimento` references them. The seed command creates four categories: **Proteínas**, **Carbohidratos**, **Grasas**, and **Bebidas**.
+
+### Alimento
+
+Displays `id_alimento`, `nombre`, `categoria`, and `calorias`. You can search by food name and filter the list by category.
+
+| Action | Available |
+|--------|-----------|
+| List all foods | ✅ |
+| Search by name | ✅ |
+| Filter by category | ✅ |
+| Create a new food | ✅ |
+| Edit macros and category | ✅ |
+| Delete a food | ✅ |
+
+Each food record stores `nombre`, `calorias` (kcal per 100 g), `proteinas`, `carbohidratos`, and `grasas` (all grams per 100 g), plus its `categoria` foreign key.
+
+---
+
+## Useful admin operations
+
+### Create or edit food categories
+
+Go to **Categorias → Add categoria**. Enter the category name and save. The new category immediately becomes available when creating or editing food items. Category names are unique — attempting to save a duplicate will show a validation error.
+
+### Add or update foods in the library
+
+Go to **Alimentos → Add alimento**. Fill in the food name, select a category from the dropdown, and enter the caloric and macro values per 100 g. To bulk-review the library after seeding, use the category filter on the list view to browse each group.
+
+### View and edit user profiles
+
+Go to **Usuarios** and click any user to open the detail form. You can update physical data (`peso`, `altura`, `edad`), set `objetivo` (e.g. `"Mantener peso"`, `"Ganar músculo"`, `"Bajar de peso"`), and assign a daily calorie target via `calorias_diarias`. Changes take effect immediately on the next API call that returns user data.
+
+### Manage roles
+
+Go to **Roles** to view the two existing roles or add custom ones. To reassign a user's role, edit the user record and change the `rol` dropdown.
+
+---
+
+## Verifying the seed data
+
+After running `python nutria-backend\manage.py seed`, use the admin to confirm everything was created correctly:
+
+<Tip>
+  A correctly seeded database contains exactly **2 roles**, **4 categories**, and **12 foods**. Check each section in the admin list view — the count is displayed at the top of each list page.
+</Tip>
+
+| Section | Expected count | Expected entries |
+|---------|---------------|-----------------|
+| Roles | 2 | Administrador, Usuario |
+| Categorias | 4 | Proteínas, Carbohidratos, Grasas, Bebidas |
+| Alimentos | 12 | Pechuga de pollo, Atún, Huevo, Arroz, Avena, Papa, Aguacate, Almendras, Aceite de oliva, Agua, Jugo de naranja, Leche descremada |
+
+If any count is off, the seed command uses `get_or_create` so re-running it is safe and will fill in any missing records without creating duplicates.

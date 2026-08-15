@@ -1,0 +1,114 @@
+---
+title: "Personal Dashboard: Progress, Goals, and Routines"
+sidebarTitle: "Dashboard"
+description: "The authenticated single-page dashboard surfaces stat cards, weekly progress, a 7-day workout schedule, and the embedded food library in one smooth-scroll layout."
+---
+
+After a successful login, NutrIA renders the personal dashboard — a single-page experience built in `App.jsx` that consolidates everything a user needs to track their nutrition and fitness journey. The layout uses a sticky top navigation bar with smooth-scroll anchors to jump between sections, keeping every piece of information a single click away without full-page navigations.
+
+## Navigation
+
+The dashboard navbar is fixed to the top of the viewport and highlights the currently active section on scroll. It contains five anchor links that smooth-scroll to their respective sections.
+
+| Nav Link    | Section ID    | Description                                  |
+|-------------|---------------|----------------------------------------------|
+| Inicio      | `#inicio`     | Hero section with stat cards and a welcome message |
+| Objetivo    | `#objetivo`   | Active goal, macro targets, and weekly summary |
+| Progreso    | `#progreso`   | Week-by-week weight and calorie evolution    |
+| Rutinas     | `#rutinas`    | 7-day workout schedule                       |
+| Alimentos   | `#alimentos`  | Embedded food library with category filters  |
+
+After login, the navbar also displays the user's first name with a greeting and a **Salir** button that clears the session state and returns to the login screen.
+
+## User Profile Data
+
+The dashboard reads the following fields from the `usuario` object returned by `POST /api/auth/login`:
+
+| Field              | Type    | Displayed as                     |
+|--------------------|---------|----------------------------------|
+| `nombre`           | string  | Greeting in the hero and navbar  |
+| `objetivo`         | string  | Active goal label                |
+| `calorias_diarias` | integer | Caloric target stat card (kcal)  |
+| `peso`             | decimal | Current weight stat card (kg)    |
+| `altura`           | decimal | Height stat card (cm)            |
+| `edad`             | integer | Age stat card (años)             |
+
+## Sections
+
+### Inicio — Stat Cards
+
+The Inicio section greets the user by name and displays four quick-glance stat cards in a 2×2 grid.
+
+<CardGroup cols={2}>
+  <Card title="⚖️ Peso actual" icon="weight-scale">
+    Current weight in kg, pulled from `user.peso`.
+  </Card>
+  <Card title="📏 Altura" icon="ruler-vertical">
+    Height in cm, pulled from `user.altura`.
+  </Card>
+  <Card title="🔥 Meta calórica" icon="fire">
+    Daily calorie target in kcal, pulled from `user.calorias_diarias`.
+  </Card>
+  <Card title="🎂 Edad" icon="cake-candles">
+    Age in years, pulled from `user.edad`.
+  </Card>
+</CardGroup>
+
+The section also includes a short motivational message showing kilograms lost since the first recorded progress entry, and two CTA buttons: one to open the AI assistant chat and one to scroll to the Objetivo section.
+
+### Objetivo — Goals and Macro Targets
+
+The Objetivo section displays the user's active goal string alongside a visual progress bar tracking weight loss from start to target. Below the bar, three macro targets are shown: proteins (90 g), carbohydrates (180 g), and fats (60 g). A compact weekly summary card sits alongside the main goal card, listing each week's weight and calorie data at a glance.
+
+### Progreso — Weekly Progress
+
+The Progreso section visualizes weight and calorie trends across four weeks in two complementary layouts.
+
+**Progress cards** — one card per week showing:
+- Week label (Sem 1–4)
+- Recorded weight in kg
+- Delta vs. the previous week (▼ green for loss, ▲ red for gain)
+- Average daily calories for that week
+
+**Calorie bar chart** — a proportional bar chart where bar height corresponds to each week's average calorie intake relative to the highest recorded week. The most recent bar is highlighted in the brand green gradient.
+
+<Note>
+  The dashboard currently renders mock progress data from the `mockProgreso` array defined in `App.jsx`. Persisting real weekly check-ins via dedicated API endpoints is on the product roadmap.
+</Note>
+
+### Rutinas — Workout Schedule
+
+The Rutinas section shows the full 7-day workout plan for the current week in a horizontal card row (one card per day, Lun–Dom).
+
+| Day  | Routine             | Duration | Icon |
+|------|---------------------|----------|------|
+| Lun  | Cardio + Core       | 40 min   | 🏃   |
+| Mar  | Fuerza Superior     | 50 min   | 💪   |
+| Mié  | Descanso activo     | 20 min   | 🧘   |
+| Jue  | Fuerza Inferior     | 50 min   | 🦵   |
+| Vie  | HIIT                | 30 min   | ⚡   |
+| Sáb  | Caminata larga      | 60 min   | 🚶   |
+| Dom  | Descanso            | —        | 😴   |
+
+Completed days are visually distinguished with a green border, a tinted card background, and a ✅ checkmark. A completion percentage badge (e.g., `43% completado`) is shown above the card row, derived from the count of days with `completado: true`.
+
+<Note>
+  Routine data is currently sourced from the static `rutinas` array in `App.jsx`. Dynamic routine management and completion tracking via the API are planned for a future release.
+</Note>
+
+### Alimentos — Embedded Food Library
+
+The Alimentos section embeds the full food library directly in the dashboard. It uses the same `/api/alimentos` endpoint and client-side category filtering described in the [Food Library](/features/food-library) page, but within the single-page dashboard context — loaded once after login via a `useEffect` that fires when the `user` state is set.
+
+Category filter pills (Todos, Proteínas 🥩, Carbohidratos 🌾, Grasas 🥑, Bebidas 🥤) appear above the food card grid. Each food card shows the item name, category badge, calorie count, and individual macro bars for proteins, carbohydrates, and fats.
+
+## Layout and Navigation Details
+
+- The entire dashboard is a single scrollable page with `id`-anchored `<section>` elements.
+- The navbar uses `document.getElementById(id)?.scrollIntoView({ behavior: "smooth" })` for anchor navigation — no client-side router is involved.
+- The maximum content width is capped at `1100px` and centered with auto horizontal margins.
+- A floating AI assistant button (🤖) appears in the bottom-right corner and opens the `ChatIA` modal. See the [AI Assistant](/features/ai-assistant) page for details.
+
+<Tip>
+  Clicking **Hablar con la IA** in the Inicio section hero or the floating 🤖 button both open the same `ChatIA` component. The button pulses gently to draw attention when the chat is closed.
+</Tip>

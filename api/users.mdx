@@ -1,0 +1,157 @@
+---
+title: "Users API: Register and List NutrIA Users"
+sidebarTitle: "Users"
+description: "GET and POST /api/usuarios — list all registered users with JWT authentication, or register a new user publicly without any credentials."
+---
+
+The `/api/usuarios` resource exposes two operations: an authenticated **GET** to retrieve the full list of registered users ordered by `id_usuario`, and a public **POST** to create a new account. Both operations are available with and without a trailing slash (`/api/usuarios` and `/api/usuarios/`) since `APPEND_SLASH` is disabled in this project and the frontend may omit the slash.
+
+---
+
+## GET /api/usuarios
+
+**Auth required:** Yes — `Authorization: Bearer <access_token>`
+
+Returns an array of all registered users ordered by `id_usuario` ascending. The response includes each user's profile data and their resolved role ID. The `contrasena_hash` field is never returned.
+
+#### Example Request
+
+```bash
+curl http://localhost:3000/api/usuarios \
+  -H "Authorization: Bearer eyJ0eXAiOiJKV1Qi..."
+```
+
+#### Success Response (200 OK)
+
+```json
+[
+  {
+    "id_usuario": 1,
+    "nombre": "Juan",
+    "email": "juan@ejemplo.com",
+    "edad": 24,
+    "peso": "82.00",
+    "altura": "175.00",
+    "objetivo": "Bajar de peso",
+    "calorias_diarias": 1800,
+    "id_rol": 2,
+    "fecha_registro": "2024-01-15T10:30:00Z"
+  }
+]
+```
+
+<ResponseField name="id_usuario" type="integer">
+  Auto-incremented primary key for the user record.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Full name of the user, up to 100 characters.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Unique email address stored in lowercase. Up to 100 characters.
+</ResponseField>
+
+<ResponseField name="edad" type="integer | null">
+  Age in years. `null` when not provided during registration.
+</ResponseField>
+
+<ResponseField name="peso" type="string | null">
+  Weight in kilograms serialized as a decimal string (e.g. `"82.00"`). Maximum 5 digits with 2 decimal places. `null` when not provided.
+</ResponseField>
+
+<ResponseField name="altura" type="string | null">
+  Height in centimetres serialized as a decimal string (e.g. `"175.00"`). Maximum 5 digits with 2 decimal places. `null` when not provided.
+</ResponseField>
+
+<ResponseField name="objetivo" type="string | null">
+  Free-text dietary or fitness goal, up to 100 characters. `null` when not provided.
+</ResponseField>
+
+<ResponseField name="calorias_diarias" type="integer | null">
+  Target daily calorie intake. `null` when not provided.
+</ResponseField>
+
+<ResponseField name="id_rol" type="integer">
+  Numeric role identifier resolved from the related `Rol` record. `1` = Administrador, `2` = Usuario.
+</ResponseField>
+
+<ResponseField name="fecha_registro" type="string">
+  ISO 8601 datetime (UTC) set automatically when the account is created. Read-only.
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                          |
+|--------|--------------------------------|--------------------------------|
+| 401    | Credenciales no proporcionadas | Missing or invalid JWT token   |
+
+---
+
+## POST /api/usuarios
+
+**Auth required:** No (public registration)
+
+Creates a new user account. The value supplied in `contrasena_hash` is a plaintext password — the server hashes it with Django's `make_password` (pbkdf2\_sha256) before writing to the database. The email is trimmed and lowercased before the duplicate check and before storage. If no `id_rol` is provided the user is assigned the default **Usuario** role (`id_rol = 2`).
+
+#### Request Body
+
+<ParamField body="nombre" type="string" required>
+  Full name of the user. Maximum 100 characters.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address for the account. Must be unique across all users. Stripped of whitespace and lowercased before storage.
+</ParamField>
+
+<ParamField body="contrasena_hash" type="string" required>
+  Plaintext password. Hashed server-side with pbkdf2\_sha256 via Django's `make_password` before being written to the database. Write-only — never returned in any response.
+</ParamField>
+
+<ParamField body="edad" type="integer">
+  Age in years. Optional — stored as `null` when omitted.
+</ParamField>
+
+<ParamField body="peso" type="decimal">
+  Weight in kilograms. Maximum 5 digits with 2 decimal places (e.g. `82.50`). Optional — stored as `null` when omitted.
+</ParamField>
+
+<ParamField body="altura" type="decimal">
+  Height in centimetres. Maximum 5 digits with 2 decimal places (e.g. `165.00`). Optional — stored as `null` when omitted.
+</ParamField>
+
+<ParamField body="id_rol" type="integer" default={2}>
+  Role to assign to the new user. `1` = Administrador, `2` = Usuario. Defaults to `2` when omitted. Write-only — not returned in this response.
+</ParamField>
+
+#### Example Request
+
+```bash
+curl -X POST http://localhost:3000/api/usuarios \
+  -H "Content-Type: application/json" \
+  -d '{
+    "nombre": "María García",
+    "email": "maria@ejemplo.com",
+    "contrasena_hash": "mi_contraseña_segura",
+    "edad": 28,
+    "peso": 65.5,
+    "altura": 165.0
+  }'
+```
+
+#### Success Response (201 Created)
+
+```json
+{ "mensaje": "Usuario creado correctamente" }
+```
+
+<ResponseField name="mensaje" type="string">
+  Confirmation message. Always `"Usuario creado correctamente"` on success.
+</ResponseField>
+
+#### Error Responses
+
+| Status | Error                          | Cause                                              |
+|--------|--------------------------------|----------------------------------------------------|
+| 400    | El correo ya está registrado   | An account with that email already exists          |
+| 400    | (validation error message)     | Missing required field or value that fails validation |

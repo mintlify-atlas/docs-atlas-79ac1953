@@ -1,0 +1,183 @@
+---
+title: "Seed the NutrIA Database with Sample Data"
+sidebarTitle: "Database Seed"
+description: "Run the built-in seed command to populate roles, food categories, and 12 sample foods with full macro-nutrient data into PostgreSQL."
+---
+
+NutrIA ships with a Django management command called `seed` that populates the database with the minimum data needed to use the application right away: two user roles, four food categories, and twelve sample foods with complete macro-nutrient profiles. Running this command immediately after migrations ensures the food library is populated and role assignment works correctly for new registrations.
+
+## Running the seed command
+
+With the [virtualenv active](/getting-started/backend-setup) and the PostgreSQL container running, execute the following from the repository root in PowerShell:
+
+```powershell
+env\Scripts\python.exe nutria-backend\manage.py seed
+```
+
+Or, if your working directory is already `nutria-backend/`:
+
+```powershell
+python manage.py seed
+```
+
+A successful run prints one line per created record and ends with a success message:
+
+```
+creado rol: Administrador
+creado rol: Usuario
+creado categoría: Proteínas
+creado categoría: Carbohidratos
+creado categoría: Grasas
+creado categoría: Bebidas
+creado alimento: Pechuga de pollo
+creado alimento: Atún en agua
+...
+Seed completado.
+```
+
+<Note>
+  The command uses `get_or_create` for every record, so it is completely safe
+  to run multiple times. If a record already exists it prints `ya existe` and
+  moves on without modifying any data.
+</Note>
+
+## What the seed creates
+
+### Roles
+
+Two roles are created with fixed names. Every user registered through the app is assigned one of these roles.
+
+| `id_rol` | `nombre` |
+|---|---|
+| 1 | Administrador |
+| 2 | Usuario |
+
+### Food categories
+
+Four categories group the sample foods:
+
+| `nombre` |
+|---|
+| Proteínas |
+| Carbohidratos |
+| Grasas |
+| Bebidas |
+
+### Sample foods
+
+Twelve foods are seeded, each with calorie and macro values per 100 g:
+
+| Food | Category | Calories (kcal) | Protein (g) | Carbs (g) | Fat (g) |
+|---|---|---|---|---|---|
+| Pechuga de pollo | Proteínas | 165 | 31 | 0 | 3.6 |
+| Atún en agua | Proteínas | 116 | 26 | 0 | 0.8 |
+| Huevo entero | Proteínas | 155 | 13 | 1.1 | 11 |
+| Arroz blanco cocido | Carbohidratos | 130 | 2.7 | 28 | 0.3 |
+| Avena | Carbohidratos | 389 | 17 | 66 | 7 |
+| Papa cocida | Carbohidratos | 87 | 1.9 | 20 | 0.1 |
+| Aguacate | Grasas | 160 | 2 | 8.5 | 14.7 |
+| Almendras | Grasas | 579 | 21 | 21.6 | 50 |
+| Aceite de oliva | Grasas | 884 | 0 | 0 | 100 |
+| Agua | Bebidas | 0 | 0 | 0 | 0 |
+| Jugo de naranja natural | Bebidas | 45 | 0.7 | 10.4 | 0.2 |
+| Leche descremada | Bebidas | 34 | 3.4 | 5 | 0.1 |
+
+All values are per 100 g of the food as described (cooked, canned in water, etc.).
+
+## How the command works
+
+The seed is implemented as a standard Django management command in `core/management/commands/seed.py`. It runs inside a single database transaction (`@transaction.atomic`), so if anything fails the entire operation is rolled back — leaving the database in a clean state.
+
+```python
+from django.core.management.base import BaseCommand
+from django.db import transaction
+
+from core.models import Alimento, Categoria, Rol
+
+
+ROLES = ['Administrador', 'Usuario']
+CATEGORIAS = ['Proteínas', 'Carbohidratos', 'Grasas', 'Bebidas']
+
+ALIMENTOS = [
+    ('Pechuga de pollo',      'Proteínas',     165,  31,   0,    3.6),
+    ('Atún en agua',          'Proteínas',     116,  26,   0,    0.8),
+    ('Huevo entero',          'Proteínas',     155,  13,   1.1,  11 ),
+    ('Arroz blanco cocido',   'Carbohidratos', 130,   2.7, 28,   0.3),
+    ('Avena',                 'Carbohidratos', 389,  17,  66,    7  ),
+    ('Papa cocida',           'Carbohidratos',  87,   1.9, 20,   0.1),
+    ('Aguacate',              'Grasas',        160,   2,   8.5, 14.7),
+    ('Almendras',             'Grasas',        579,  21,  21.6, 50  ),
+    ('Aceite de oliva',       'Grasas',        884,   0,   0,  100  ),
+    ('Agua',                  'Bebidas',         0,   0,   0,    0  ),
+    ('Jugo de naranja natural','Bebidas',        45,   0.7,10.4,  0.2),
+    ('Leche descremada',      'Bebidas',         34,  3.4,  5,   0.1),
+]
+
+
+class Command(BaseCommand):
+    help = 'Crea datos base: roles, categorías y alimentos de ejemplo'
+
+    @transaction.atomic
+    def handle(self, *args, **options):
+        roles = {}
+        for nombre in ROLES:
+            rol, creado = Rol.objects.get_or_create(nombre=nombre)
+            roles[nombre] = rol
+            self.stdout.write(f"{'creado' if creado else 'ya existe'} rol: {nombre}")
+
+        categorias = {}
+        for nombre in CATEGORIAS:
+            cat, creado = Categoria.objects.get_or_create(nombre=nombre)
+            categorias[nombre] = cat
+            self.stdout.write(f"{'creado' if creado else 'ya existe'} categoría: {nombre}")
+
+        for nombre, cat, cal, prot, carb, gras in ALIMENTOS:
+            alimento, creado = Alimento.objects.get_or_create(
+                nombre=nombre,
+                categoria=categorias[cat],
+                defaults={
+                    'calorias': cal,
+                    'proteinas': prot,
+                    'carbohidratos': carb,
+                    'grasas': gras,
+                },
+            )
+            self.stdout.write(f"{'creado' if creado else 'ya existe'} alimento: {nombre}")
+
+        self.stdout.write(self.style.SUCCESS('Seed completado.'))
+```
+
+<Tip>
+  Additional foods and categories can be added at any time through the Django
+  admin panel at `http://localhost:3000/admin/` or via the authenticated API
+  endpoints (`POST /api/alimentos`, `POST /api/categorias`). Changes made
+  through those routes persist alongside the seeded data.
+</Tip>
+
+## Verifying the seed
+
+After running the command, confirm the data is live by calling the public alimentos endpoint:
+
+```powershell
+# With the Django server running on port 3000:
+curl http://localhost:3000/api/alimentos
+```
+
+The response should be a JSON array of 12 food objects:
+
+```json
+[
+  {
+    "id_alimento": 1,
+    "nombre": "Pechuga de pollo",
+    "categoria": "Proteínas",
+    "calorias": 165,
+    "proteinas": "31.00",
+    "carbohidratos": "0.00",
+    "grasas": "3.60"
+  },
+  ...
+]
+```
+
+You can also browse the full dataset in the Django admin panel under **Alimentos**.

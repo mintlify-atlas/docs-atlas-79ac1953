@@ -1,0 +1,145 @@
+---
+title: "Configure PostgreSQL for NutrIA Development"
+sidebarTitle: "Database"
+description: "How to spin up the PostgreSQL 16 Docker container for NutrIA, connect Django to it, and run database migrations in your local environment."
+---
+
+NutrIA's backend requires a PostgreSQL 16 database. For local development the database runs in a Docker container defined in `nutria-backend/docker-compose.yml`, which means you don't need to install PostgreSQL directly on your machine. The container reads its credentials from the same `.env` file used by Django, so the two are always in sync. On Windows, the recommended workflow is to run both Docker and the Django server inside **WSL2**; Docker Desktop's WSL2 integration automatically forwards port 5432 to Windows localhost.
+
+---
+
+## Docker Compose configuration
+
+The `docker-compose.yml` in `nutria-backend/` defines a single service named `db`:
+
+```yaml
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: nutria-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-nutria}
+      POSTGRES_USER: ${DB_USER:-nutria}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nutria} -d ${DB_NAME:-nutria}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres_data:
+```
+
+<Note>
+  The `DB_PASSWORD` variable uses the `?` modifier (`${DB_PASSWORD:?...}`), which means Docker Compose will **refuse to start** if `DB_PASSWORD` is empty or missing from `.env`. This prevents accidentally creating a container with a blank password.
+</Note>
+
+The named volume `postgres_data` persists data across container restarts. Removing the volume (`docker volume rm nutria-backend_postgres_data`) will wipe the database.
+
+---
+
+## Starting and stopping the container
+
+All commands below must be run from the `nutria-backend/` directory inside WSL.
+
+<Steps>
+  <Step title="Start the container in the background">
+    ```bash
+    docker compose up -d
+    ```
+
+    Docker will pull `postgres:16-alpine` on the first run. Subsequent starts are instant.
+  </Step>
+  <Step title="Verify the container is running">
+    ```bash
+    docker ps
+    ```
+
+    Look for `nutria-db` in the output with status `Up` and port `0.0.0.0:5432->5432/tcp`.
+  </Step>
+  <Step title="Stop the container">
+    ```bash
+    docker compose down
+    ```
+
+    This stops and removes the container but **preserves** the `postgres_data` volume, so your data survives.
+  </Step>
+</Steps>
+
+---
+
+## Django database connection
+
+Django connects to PostgreSQL using the `django.db.backends.postgresql` backend (backed by `psycopg3`). The connection parameters are read from the `DB_*` environment variables:
+
+```python
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.getenv('DB_NAME', 'nutria'),
+        'USER': os.getenv('DB_USER', 'nutria'),
+        'PASSWORD': os.getenv('DB_PASSWORD', ''),
+        'HOST': os.getenv('DB_HOST', 'localhost'),
+        'PORT': os.getenv('DB_PORT', '5432'),
+    }
+}
+```
+
+All defaults match the values in `.env.example`, so a freshly copied `.env` with only `DB_PASSWORD` filled in is enough to connect.
+
+---
+
+## Running migrations
+
+After starting the container, apply migrations to create the database schema.
+
+<Steps>
+  <Step title="Apply all pending migrations">
+    ```bash
+    python manage.py migrate
+    ```
+  </Step>
+  <Step title="Create new migrations after model changes">
+    ```bash
+    python manage.py makemigrations
+    ```
+  </Step>
+  <Step title="Check migration status">
+    ```bash
+    python manage.py showmigrations
+    ```
+
+    Each migration is shown with `[X]` (applied) or `[ ]` (pending).
+  </Step>
+</Steps>
+
+---
+
+## Database schema
+
+After a full migration, the database contains four tables:
+
+| Table | Description |
+|---|---|
+| `roles` | User roles (e.g. administrator, regular user). |
+| `usuarios` | Application users. Uses `id_usuario` as the primary key instead of Django's default `id`. |
+| `categorias` | Food categories used to group `alimentos`. |
+| `alimentos` | Individual food items with their nutritional data. |
+
+---
+
+## WSL2 port forwarding
+
+<Note>
+  WSL2 automatically forwards ports bound inside the Linux environment to `localhost` on Windows. This means that once the Docker container is running in WSL, you can connect to it from Windows tools (e.g. pgAdmin, TablePlus) using `localhost:5432` with no extra configuration.
+</Note>
+
+<Warning>
+  WSL2 may shut down automatically when all Linux processes exit (for example, after closing your terminal). If you return to the project and get a database connection error, open a WSL terminal and run `docker compose up -d` from `nutria-backend/` to restart the container.
+</Warning>

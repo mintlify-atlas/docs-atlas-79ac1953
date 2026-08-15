@@ -1,0 +1,260 @@
+---
+title: "Troubleshoot Common NutrIA Issues"
+sidebarTitle: "Troubleshooting"
+description: "Solutions for the most common setup and runtime problems in NutrIA: database connections, ports, CORS, JWT, Docker, and virtualenv errors."
+---
+
+Most day-to-day NutrIA problems fall into one of a handful of categories: the PostgreSQL container isn't running, a port is already occupied, an environment variable is missing or wrong, or the Python virtualenv isn't active. This page covers each issue with the exact commands needed to diagnose and fix it. Work through the relevant accordion below — the solution sections describe both the root cause and the steps to resolve it.
+
+<AccordionGroup>
+
+<Accordion title="Django can't connect to the database (connection refused)">
+
+**Symptom:** Running `python manage.py runserver` or any `manage.py` command produces an error like:
+
+```
+django.db.utils.OperationalError: connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused
+```
+
+**Cause:** PostgreSQL is not running. The `nutria-db` Docker container may have been stopped manually or Docker Engine itself hasn't started inside WSL.
+
+**Fix:**
+
+1. Open a WSL Debian terminal and check whether the container is running:
+
+   ```bash
+   docker ps
+   ```
+
+   If `nutria-db` does not appear, start it:
+
+   ```bash
+   cd /mnt/c/Users/juanma/Documents/desarrollo/nutrIA/nutria-backend
+   docker compose up -d
+   docker ps   # nutria-db should appear as Up (healthy)
+   ```
+
+2. If Docker itself isn't responding, start it first:
+
+   ```bash
+   sudo service docker start
+   ```
+
+3. Confirm the database port is reachable from Windows:
+
+   ```powershell
+   Test-NetConnection localhost -Port 5432
+   # TcpTestSucceeded should be True
+   ```
+
+4. Double-check that `DB_PASSWORD` in `nutria-backend/.env` matches the password set when the container was first created. A mismatch causes PostgreSQL to reject the connection with an authentication error rather than a plain connection refused.
+
+</Accordion>
+
+<Accordion title="Port 3000 or 5173 is already in use">
+
+**Symptom:** Starting the Django backend or Vite dev server fails with:
+
+```
+Error: That port is already in use.
+# or
+Error: listen EADDRINUSE :::5173
+```
+
+**Cause:** A previous process (another Django instance, another Vite session, or a different application) is still bound to the port.
+
+**Fix — on Windows (PowerShell):**
+
+```powershell
+# Find the process occupying port 3000
+netstat -ano | findstr :3000
+
+# The last column is the PID. Kill it:
+taskkill /PID <pid> /F
+```
+
+Repeat with `:5173` for the frontend port.
+
+**Fix — on WSL (Debian):**
+
+```bash
+# Find the process
+lsof -i :3000
+
+# Kill it using the PID shown in the output
+kill <pid>
+```
+
+After killing the process, retry the start command. If the port is still in use a few seconds later, wait a moment for the OS to release it.
+
+</Accordion>
+
+<Accordion title="CORS errors in the browser console">
+
+**Symptom:** The browser console shows errors like:
+
+```
+Access to XMLHttpRequest at 'http://localhost:3000/api/...' from origin 'http://localhost:5173' has been blocked by CORS policy.
+```
+
+**Cause:** Either the frontend origin is missing from `CORS_ALLOWED_ORIGINS` in `.env`, or the Vite proxy is misconfigured and requests are hitting the Django server directly from the browser instead of being proxied.
+
+**Fix:**
+
+1. Open `nutria-backend/.env` and confirm the CORS setting:
+
+   ```ini
+   CORS_ALLOWED_ORIGINS=http://localhost:5173
+   ```
+
+   The value must include the scheme (`http://`) and the exact port. Multiple origins are separated by commas.
+
+2. Restart Django after changing `.env` — environment variables are read at startup:
+
+   ```bash
+   # Ctrl+C to stop, then:
+   python nutria-backend\manage.py runserver 3000
+   ```
+
+3. Verify that `nutria-frontend/vite.config.js` has the proxy pointing to port **3000**:
+
+   ```js
+   server: {
+     proxy: {
+       '/api': 'http://localhost:3000'
+     }
+   }
+   ```
+
+   When the proxy is working, the browser sends requests to `http://localhost:5173/api/...` and Vite forwards them to Django. The request never reaches Django from a `5173` origin, so CORS isn't triggered at all.
+
+</Accordion>
+
+<Accordion title="JWT token rejected (401 Unauthorized)">
+
+**Symptom:** API requests return HTTP 401 with a response body such as:
+
+```json
+{"detail": "Given token not valid for any token type"}
+```
+
+or the request simply returns a 401 with no body.
+
+**Cause:** The access token has expired, the `Authorization` header is malformed, or the token was issued against a different `DJANGO_SECRET_KEY` than the one currently in `.env`.
+
+**Fix:**
+
+1. **Refresh the token.** Access tokens expire after `JWT_ACCESS_TTL_DAYS` days (default: 1 day). Use the refresh token to obtain a new one:
+
+   ```bash
+   curl -X POST http://localhost:3000/api/auth/refresh \
+     -H "Content-Type: application/json" \
+     -d '{"refresh": "<your_refresh_token>"}'
+   ```
+
+   The response will contain a new `access` token. The refresh token itself is valid for `JWT_REFRESH_TTL_DAYS` days (default: 7 days).
+
+2. **Check the `Authorization` header format.** The header must be exactly:
+
+   ```
+   Authorization: Bearer <access_token>
+   ```
+
+   There must be a single space between `Bearer` and the token. No quotes around the token value.
+
+3. **Regenerated secret key.** If you changed `DJANGO_SECRET_KEY` in `.env` after logging in, all previously issued tokens are invalidated. Log in again to get fresh tokens.
+
+</Accordion>
+
+<Accordion title="docker: command not found in Windows terminal">
+
+**Symptom:** Running `docker` or `docker compose` in PowerShell returns:
+
+```
+docker : The term 'docker' is not recognized as the name of a cmdlet...
+```
+
+**Cause:** Docker Engine is installed inside WSL (Debian), not in the Windows environment. The Windows `PATH` does not include a Docker CLI binary.
+
+**Fix:**
+
+Open a **WSL Debian terminal** and run all Docker commands there:
+
+```bash
+# In WSL Debian:
+docker ps
+docker compose up -d
+docker logs nutria-db
+```
+
+Alternatively, install **Docker Desktop for Windows** from [https://www.docker.com/products/docker-desktop/](https://www.docker.com/products/docker-desktop/). Docker Desktop adds the Docker CLI to the Windows `PATH` and also manages the WSL integration, so you can run `docker` from both PowerShell and WSL. Note that Docker Desktop and the WSL-native Docker Engine should not both be active simultaneously on the same machine.
+
+</Accordion>
+
+<Accordion title="python manage.py: module not found errors">
+
+**Symptom:** Running any `python manage.py` command in PowerShell produces errors like:
+
+```
+ModuleNotFoundError: No module named 'django'
+# or
+ModuleNotFoundError: No module named 'rest_framework'
+```
+
+**Cause:** The Python virtualenv is not active. The system Python (or no Python at all) is being used instead of the project's `env/` environment where Django and its dependencies are installed.
+
+**Fix:**
+
+Activate the virtualenv from the repository root before running any backend commands:
+
+```bash
+env\Scripts\activate
+```
+
+Your terminal prompt should change to show `(env)` as a prefix. Then retry the command:
+
+```bash
+python nutria-backend\manage.py runserver 3000
+```
+
+The virtualenv must be activated once per terminal session. If you open a new PowerShell window, you will need to activate it again.
+
+<Note>
+  If `env\Scripts\activate` itself fails with a permissions error, run PowerShell as Administrator or allow script execution with: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+</Note>
+
+</Accordion>
+
+<Accordion title="Seed command fails with IntegrityError">
+
+**Symptom:** Running `python nutria-backend\manage.py seed` raises:
+
+```
+django.db.utils.IntegrityError: duplicate key value violates unique constraint "categorias_nombre_key"
+# or a similar unique constraint violation on roles or alimentos
+```
+
+**Cause:** Data was manually inserted (via the admin or direct SQL) with a value that conflicts with a unique field — specifically `nombre` on `Rol` and `Categoria`, or `email` on `Usuario`. The seed command uses `get_or_create` for safety, but `get_or_create` matches on the lookup field exactly; a case difference or extra space produces a new record, and a second seed run then tries to create the canonical value and hits the unique constraint.
+
+**Fix — Option A (safe reset):** Clear all application data and re-seed from scratch:
+
+```bash
+python nutria-backend\manage.py flush
+python nutria-backend\manage.py seed
+```
+
+`flush` removes all rows from every table while preserving the schema and Django's internal tables (auth, sessions, etc.). After flushing you will need to recreate the Django superuser:
+
+```bash
+python nutria-backend\manage.py createsuperuser --username admin --email admin@nutria.dev
+```
+
+**Fix — Option B (targeted fix):** If you want to keep existing data, open the admin panel at `http://localhost:3000/admin/` and manually delete or rename the conflicting record (the one with the duplicate unique field value), then run `seed` again.
+
+<Warning>
+  `python manage.py flush` deletes **all rows** in the database, including registered NutrIA users. Use it only in development when losing that data is acceptable.
+</Warning>
+
+</Accordion>
+
+</AccordionGroup>

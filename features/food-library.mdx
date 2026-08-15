@@ -1,0 +1,152 @@
+---
+title: "Food Library: Browse and Manage Nutritional Data"
+sidebarTitle: "Food Library"
+description: "A public catalogue of foods with per-100g calorie, protein, carbohydrate, and fat data organized across four categories — no authentication required to browse."
+---
+
+The NutrIA Food Library is a centralized catalogue of foods, each annotated with its macronutrient profile per 100 g of portion. The library is designed to be openly readable — any client can fetch the full food list without authentication — making it easy to embed nutritional data in meal planners, calorie trackers, or external integrations. Write operations (create, update, delete) are protected and require a valid JWT access token.
+
+## Data Model
+
+Each food item is stored in the `alimentos` table and linked to a `Categoria` via a foreign key. The API serializes the category name as a plain string field.
+
+| Field            | Type           | Description                              |
+|------------------|----------------|------------------------------------------|
+| `id_alimento`    | integer        | Auto-increment primary key               |
+| `nombre`         | string         | Food name                                |
+| `categoria`      | string         | Category name (read-only in responses)   |
+| `calorias`       | integer        | Kilocalories per 100 g                   |
+| `proteinas`      | decimal (5,2)  | Protein in grams per 100 g               |
+| `carbohidratos`  | decimal (5,2)  | Carbohydrates in grams per 100 g         |
+| `grasas`         | decimal (5,2)  | Fat in grams per 100 g                   |
+
+### Example API Response
+
+```json
+{
+  "id_alimento": 1,
+  "nombre": "Pechuga de pollo",
+  "categoria": "Proteínas",
+  "calorias": 165,
+  "proteinas": "31.00",
+  "carbohidratos": "0.00",
+  "grasas": "3.60"
+}
+```
+
+## Categories
+
+Foods are organized into four fixed categories, each with a distinct visual identity in the frontend.
+
+<CardGroup cols={2}>
+  <Card title="Proteínas 🥩" icon="drumstick-bite">
+    Chicken breast, eggs, fish, legumes, and other high-protein sources.
+  </Card>
+  <Card title="Carbohidratos 🌾" icon="wheat-awn">
+    Rice, oats, bread, pasta, and starchy foods for energy.
+  </Card>
+  <Card title="Grasas 🥑" icon="droplet">
+    Avocado, nuts, oils, and other healthy fat sources.
+  </Card>
+  <Card title="Bebidas 🥤" icon="cup-straw">
+    Juices, smoothies, and other drinkable items with caloric value.
+  </Card>
+</CardGroup>
+
+## API Reference
+
+<CardGroup cols={2}>
+  <Card title="GET /api/alimentos" icon="list">
+    Returns the full list of foods. **No authentication required.**
+  </Card>
+  <Card title="POST /api/alimentos" icon="plus">
+    Creates a new food entry. **JWT required.** Send `id_categoria` (integer) in the body alongside the nutritional fields.
+  </Card>
+  <Card title="PUT /api/alimentos/:id" icon="pen">
+    Fully updates a food item by ID. **JWT required.**
+  </Card>
+  <Card title="DELETE /api/alimentos/:id" icon="trash">
+    Deletes a food item by ID. **JWT required.** Returns `{ "mensaje": "Alimento eliminado correctamente" }`.
+  </Card>
+</CardGroup>
+
+<Note>
+  Reading foods is intentionally public so that unauthenticated frontends, nutrition widgets, and third-party integrations can consume the catalogue without managing tokens.
+</Note>
+
+### Creating a Food Item
+
+When creating or updating a food, pass `id_categoria` (the integer FK) instead of the `categoria` string. The serializer resolves the category internally.
+
+```bash
+POST /api/alimentos
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "nombre": "Arroz integral",
+  "id_categoria": 2,
+  "calorias": 216,
+  "proteinas": 4.50,
+  "carbohidratos": 45.00,
+  "grasas": 1.80
+}
+```
+
+A successful creation returns HTTP `201`:
+
+```json
+{
+  "mensaje": "Alimento creado correctamente",
+  "alimento": {
+    "id_alimento": 42,
+    "nombre": "Arroz integral",
+    "categoria": "Carbohidratos",
+    "calorias": 216,
+    "proteinas": "4.50",
+    "carbohidratos": "45.00",
+    "grasas": "1.80"
+  }
+}
+```
+
+## Frontend Integration
+
+### Fetching the Food List
+
+The standalone `Alimentos.jsx` component fetches foods on mount and handles loading and error states independently:
+
+```javascript
+useEffect(() => {
+  fetch("/api/alimentos")
+    .then(r => r.json())
+    .then(data => { setAlimentos(data); setLoading(false); })
+    .catch(() => { setError("No se pudo cargar los alimentos."); setLoading(false); });
+}, []);
+```
+
+### Category Filtering
+
+Filtering is handled entirely in local React state — no additional API calls are made. The `filtro` state holds the active category name (`"Todos"` shows everything):
+
+```javascript
+const categorias = ["Todos", ...new Set(alimentos.map(a => a.categoria))];
+const filtrados  = filtro === "Todos"
+  ? alimentos
+  : alimentos.filter(a => a.categoria === filtro);
+```
+
+Category filter buttons appear above the food grid. Clicking a category pill updates `filtro` and the grid re-renders instantly from the already-fetched data.
+
+<Tip>
+  Because all foods are loaded in a single `GET /api/alimentos` request and filtered client-side, the food library remains fully responsive even with hundreds of items — there are no per-category network calls.
+</Tip>
+
+## Error Handling
+
+| Scenario                          | HTTP Status | Response body                                  |
+|-----------------------------------|-------------|------------------------------------------------|
+| Write without JWT                 | 401         | `{ "error": "Credenciales no proporcionadas" }`|
+| Food not found on PUT/DELETE      | 404         | `{ "error": "Alimento no encontrado" }`        |
+| Invalid `id_categoria` on create  | 400         | `{ "error": "Categoría no válida" }`           |
+| Validation error on other fields  | 400         | `{ "error": "<first validation message>" }`    |

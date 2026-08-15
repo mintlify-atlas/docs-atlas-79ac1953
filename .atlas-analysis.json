@@ -1,0 +1,77 @@
+{
+  "projectType": "saas",
+  "projectName": "NutrIA",
+  "projectDescription": "NutrIA is an AI-assisted nutrition web application that helps users track caloric goals, monitor weight progress, manage workout routines, and browse a food library — backed by a Django REST + JWT API and a React/Vite frontend.",
+  "theme": "almond",
+  "primaryColor": "#bf3b41",
+  "lightColor": "#f7ecd7",
+  "darkColor": "#090908",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": ["introduction", "architecture"]
+          },
+          {
+            "group": "Getting Started",
+            "pages": ["getting-started/prerequisites", "getting-started/backend-setup", "getting-started/frontend-setup", "getting-started/database-seed"]
+          },
+          {
+            "group": "Features",
+            "pages": ["features/authentication", "features/food-library", "features/dashboard", "features/ai-assistant"]
+          },
+          {
+            "group": "Configuration",
+            "pages": ["configuration/environment-variables", "configuration/database", "configuration/cors-jwt"]
+          },
+          {
+            "group": "Operations",
+            "pages": ["operations/daily-workflow", "operations/admin-panel", "operations/troubleshooting"]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": ["api/auth-login", "api/auth-refresh"]
+          },
+          {
+            "group": "Users",
+            "pages": ["api/users"]
+          },
+          {
+            "group": "Foods",
+            "pages": ["api/foods"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "JWT authentication with access/refresh token pair",
+    "Food library with calorie and macro-nutrient data (proteins, carbs, fats)",
+    "User profiles with weight, height, age, daily caloric goal and objective",
+    "React dashboard with progress tracking, workout routines, and caloric stats",
+    "AI nutrition assistant chat interface (UI stub, ready for backend integration)",
+    "Django admin panel for managing users, roles, categories, and foods",
+    "Database seeding command to populate roles, food categories, and sample foods",
+    "Vite proxy integration so the frontend talks to the Django backend on port 3000",
+    "PostgreSQL 16 running in Docker inside WSL2",
+    "CORS-aware API with environment-driven configuration"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "POST /api/auth/refresh",
+    "GET /api/usuarios (JWT required)",
+    "POST /api/usuarios (public registration)",
+    "GET /api/alimentos (public)",
+    "POST /api/alimentos (JWT required)",
+    "PUT /api/alimentos/:id (JWT required)",
+    "DELETE /api/alimentos/:id (JWT required)"
+  ]
+}

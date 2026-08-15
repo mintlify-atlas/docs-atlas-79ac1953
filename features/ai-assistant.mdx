@@ -1,0 +1,108 @@
+---
+title: "AI Nutrition Assistant: Chat Interface Overview"
+sidebarTitle: "AI Assistant"
+description: "A floating chat panel with message bubbles, bot avatar, and a ready-to-wire send() stub — the UI is complete; the LLM backend integration is the next step."
+---
+
+NutrIA includes a fully built chat interface called `ChatIA` that is designed to give users a conversational nutrition assistant accessible from anywhere in the dashboard. The component renders as a modal panel that slides in from the bottom-right corner of the screen, keeping it out of the way until the user needs it. The UI is production-ready — message rendering, keyboard support, and the bot persona are all implemented — but the AI response logic currently returns a placeholder while the LLM backend integration is being built.
+
+## Activating the Chat
+
+The assistant is opened by clicking the floating action button (FAB) in the bottom-right corner of the dashboard. The button displays a 🤖 emoji, pulses gently to draw attention, and is always visible on top of all other dashboard content (`z-index: 200`).
+
+You can also open it programmatically by calling `setChatOpen(true)` — this is what the **"Hablar con la IA"** button in the Inicio hero section does.
+
+## Chat Panel Features
+
+<CardGroup cols={2}>
+  <Card title="Bot Avatar & Status" icon="robot">
+    The chat header shows the **NutrIA Asistente** name alongside a 🤖 avatar and an **"En línea"** status indicator, giving the assistant a consistent identity.
+  </Card>
+  <Card title="Message Bubbles" icon="message">
+    User messages appear on the **right** in green. Assistant messages appear on the **left** in light grey. Both sides use rounded bubble shapes with distinct corner radii.
+  </Card>
+  <Card title="Enter Key Support" icon="keyboard">
+    Pressing **Enter** in the input field triggers `send()` — no need to click the send button. Empty messages are ignored.
+  </Card>
+  <Card title="Scrollable History" icon="scroll">
+    The message area is independently scrollable (`overflow-y: auto`) so the input bar stays fixed at the bottom regardless of conversation length.
+  </Card>
+</CardGroup>
+
+## Initial Greeting
+
+When the chat panel opens, the assistant immediately displays a welcoming message without any user prompt:
+
+> *¡Hola! Soy tu asistente nutricional. ¿En qué puedo ayudarte hoy? Puedo orientarte sobre alimentación, calorías o tu plan de objetivos. 🥗*
+
+This greeting is seeded as the first entry in the `msgs` state array when the component initializes, so it is visible the moment the panel slides in.
+
+## Current State: Placeholder Response
+
+The AI backend is not yet connected. Every message sent by the user receives the same placeholder reply:
+
+> *Estoy procesando tu consulta... (la IA se integrará próximamente)*
+
+This is produced by the `send()` function, which appends both the user message and the hardcoded assistant response to the message list in a single state update:
+
+```javascript
+function send() {
+  if (!input.trim()) return;
+  setMsgs(m => [...m,
+    { role: "user", text: input },
+    { role: "ia",   text: "Estoy procesando tu consulta... (la IA se integrará próximamente)" }
+  ]);
+  setInput("");
+}
+```
+
+<Note>
+  The component is stateless between opens — closing and reopening the chat panel resets the conversation to the initial greeting. Message history persistence is part of the AI integration roadmap.
+</Note>
+
+## What It Is Designed For
+
+The ChatIA component is scoped to nutrition-related conversations. When the AI backend is wired up, it will be positioned to answer questions such as:
+
+- **Food choices** — "What's a good high-protein snack under 200 kcal?"
+- **Caloric guidance** — "Am I hitting my 1800 kcal target with this meal plan?"
+- **Goal advice** — "How many grams of protein do I need to lose weight at my current intake?"
+- **Plan review** — Questions about the user's personal `objetivo`, `calorias_diarias`, and macro balance.
+
+## Integrating a Real AI Backend
+
+The `send()` function is the single place to wire in a live LLM. Replace the hardcoded `ia` message with an async call to your chosen endpoint:
+
+```javascript
+async function send() {
+  if (!input.trim()) return;
+  const userMessage = input;
+  setInput("");
+
+  // Optimistically show the user's message
+  setMsgs(m => [...m, { role: "user", text: userMessage }]);
+
+  try {
+    const res = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ message: userMessage }),
+    });
+    const data = await res.json();
+    setMsgs(m => [...m, { role: "ia", text: data.reply }]);
+  } catch {
+    setMsgs(m => [...m, { role: "ia", text: "No se pudo conectar con el asistente." }]);
+  }
+}
+```
+
+<Tip>
+  If you are integrating OpenAI, consider passing the user's `calorias_diarias`, `objetivo`, `peso`, and `altura` as a system prompt prefix so the model can give personalized answers without the user having to repeat their profile in every message.
+</Tip>
+
+<Warning>
+  Never expose your LLM API key in the React frontend. Route all AI requests through a backend endpoint (e.g., a new Django view at `/api/ai/chat`) that holds the key securely on the server side.
+</Warning>

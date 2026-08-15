@@ -1,0 +1,132 @@
+---
+title: "Set Up the NutrIA React Frontend"
+sidebarTitle: "Frontend Setup"
+description: "Install dependencies with Bun, start the Vite 8 dev server on port 5173, and understand how API requests are proxied to the Django backend."
+---
+
+The NutrIA frontend is a **React 19** single-page application built with **Vite 8** and managed with **Bun**. It communicates with the Django backend exclusively through Vite's built-in proxy — every `/api/*` request made in the browser is transparently forwarded to `http://localhost:3000`, so no CORS headers need to be managed on the frontend side. Make sure the [backend is already running](/getting-started/backend-setup) on port 3000 before completing these steps.
+
+## Steps
+
+<Steps>
+  <Step title="Navigate to the frontend directory">
+    Open a new **PowerShell** terminal (keep the Django server running in its own terminal) and move into the frontend project:
+
+    ```powershell
+    cd nutria-frontend
+    ```
+  </Step>
+
+  <Step title="Install dependencies with Bun">
+    Install all Node packages using Bun:
+
+    ```powershell
+    bun install
+    ```
+
+    Bun reads `package.json` and the lockfile (`bun.lock`) to install exact dependency versions. The install is significantly faster than `npm install` or `yarn install`.
+
+    <Note>
+      The project uses Bun as its package manager and a `bun.lock` lockfile is
+      committed to the repository. The project also works with `npm install` or
+      `yarn install` if Bun is unavailable, but Bun is the recommended tool.
+    </Note>
+
+    Key dependencies installed:
+
+    | Package | Version | Role |
+    |---|---|---|
+    | react | ^19.2.4 | UI library |
+    | react-dom | ^19.2.4 | DOM renderer |
+    | vite | ^8.0.0 | Dev server and bundler |
+    | @vitejs/plugin-react | ^6.0.0 | React Fast Refresh support |
+    | eslint | ^9.39.4 | Linter |
+  </Step>
+
+  <Step title="Start the Vite development server">
+    Start the dev server:
+
+    ```powershell
+    bun dev
+    ```
+
+    Vite will print output similar to:
+
+    ```
+      VITE v8.x.x  ready in Xms
+
+      ➜  Local:   http://localhost:5173/
+      ➜  Network: use --host to expose
+    ```
+
+    The dev server is now running at **http://localhost:5173**.
+
+    <Tip>
+      Vite's Hot Module Replacement (HMR) means any change you save to a
+      `.jsx` or `.css` file in `src/` is instantly reflected in the browser
+      without a full page reload.
+    </Tip>
+  </Step>
+
+  <Step title="Open the app in your browser">
+    Navigate to [http://localhost:5173](http://localhost:5173). You should see the **NutrIA login screen**.
+
+    From here you can:
+    - **Log in** with an existing account (e.g. one created via the Django admin panel).
+    - **Register** a new account using the sign-up form.
+    - **Browse the food library** — data served live from `GET /api/alimentos` on the Django backend.
+
+    <Note>
+      If the login screen loads but API calls fail, confirm the Django server is
+      running on port **3000** and that `CORS_ALLOWED_ORIGINS=http://localhost:5173`
+      is set in `nutria-backend/.env`.
+    </Note>
+  </Step>
+</Steps>
+
+## How the Vite proxy works
+
+All HTTP requests the frontend makes to paths starting with `/api` are automatically forwarded to the Django backend by Vite's dev-server proxy. This means the React code calls `/api/auth/login` (a relative URL), Vite intercepts it, and sends it to `http://localhost:3000/api/auth/login` — the browser never talks directly to Django.
+
+The full `vite.config.js`:
+
+```js
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    proxy: {
+      // Redirige /api/* al backend Express
+      '/api': 'http://localhost:3000'
+    }
+  }
+})
+```
+
+<Warning>
+  The proxy only works in the **development** server (`bun dev`). For a
+  production build you will need a reverse-proxy (e.g. Nginx or a hosting
+  platform's rewrite rules) to route `/api/*` to the Django backend.
+</Warning>
+
+## Available scripts
+
+All scripts are defined in `package.json` and run with `bun <script>`:
+
+| Script | Command | Description |
+|---|---|---|
+| `dev` | `bun dev` | Start the Vite dev server with HMR on `http://localhost:5173` |
+| `build` | `bun build` | Compile a production-optimised bundle into `dist/` |
+| `preview` | `bun preview` | Serve the production bundle locally for final testing |
+| `lint` | `bun lint` | Run ESLint across all source files |
+
+## Application screens
+
+| Screen | Source file | API used |
+|---|---|---|
+| Login | `src/App.jsx` | `POST /api/auth/login` |
+| Registration | `src/Registro.jsx` | `POST /api/usuarios` |
+| Dashboard | `src/App.jsx` | `GET /api/alimentos` + user state |
+| Food library | `src/Alimentos.jsx` | `GET /api/alimentos` |
